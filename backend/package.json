@@ -1,0 +1,20 @@
+{
+  "name": "fleetline-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FleetLine dispatch API — Express + Azure Cosmos DB",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "seed": "node src/seed.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@azure/cosmos": "^4.9.3",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1"
+  }
+}
