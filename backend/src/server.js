@@ -1,7 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { config } from "./config.js";
-import { describeConnection, initCosmos, query } from "./cosmos.js";
+import { describeConnection, initCosmos, initState, query } from "./cosmos.js";
 import authRoutes from "./routes/auth.js";
 import bookingRoutes from "./routes/bookings.js";
 import currencyRoutes from "./routes/currencies.js";
@@ -10,10 +10,6 @@ import driverRoutes from "./routes/drivers.js";
 import planRoutes from "./routes/plans.js";
 import statsRoutes from "./routes/stats.js";
 import { seed } from "./seed.js";
-
-// Last Cosmos start-up failure, surfaced on /api/health so it can be diagnosed
-// without shell access to the host.
-let cosmosInitError = null;
 
 const app = express();
 app.use(cors());
@@ -28,7 +24,8 @@ app.get("/api/health", async (_req, res) => {
   } catch (err) {
     res.status(503).json({
       ok: false,
-      error: cosmosInitError || err.message,
+      error: initState.error || err.message,
+      startup: initState.stage,
       cosmos: describeConnection(),
     });
   }
