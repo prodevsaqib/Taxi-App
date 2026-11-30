@@ -11,6 +11,10 @@ import planRoutes from "./routes/plans.js";
 import statsRoutes from "./routes/stats.js";
 import { seed } from "./seed.js";
 
+// Last Cosmos start-up failure, surfaced on /api/health so it can be diagnosed
+// without shell access to the host.
+let cosmosInitError = null;
+
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -22,7 +26,11 @@ app.get("/api/health", async (_req, res) => {
     await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
     res.json({ ok: true, cosmos: describeConnection(), baseCurrency: config.baseCurrency });
   } catch (err) {
-    res.status(503).json({ ok: false, error: err.message, cosmos: describeConnection() });
+    res.status(503).json({
+      ok: false,
+      error: cosmosInitError || err.message,
+      cosmos: describeConnection(),
+    });
   }
 });
 
