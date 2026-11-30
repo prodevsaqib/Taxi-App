@@ -3,8 +3,9 @@ import { config } from "./config.js";
 import { container, describeConnection, initCosmos } from "./cosmos.js";
 import { invalidateCurrencyCache, round } from "./currency.js";
 import { hashPassword } from "./password.js";
-import { normalizePhone } from "./phone.js";
-import { BOOKINGS, CURRENCIES, DEMO_COMPANY, DRIVERS, PLANS } from "./seedData.js";
+import { normalizePhone, validatePhone } from "./phone.js";
+import { seedUk } from "./seedUk.js";
+import { BOOKINGS, CURRENCIES, DEMO_COMPANY, DRIVERS } from "./seedData.js";
 
 /** Builds an ISO timestamp `dayOffset` days ago at local `HH:mm`. */
 function at(dayOffset, time) {
@@ -31,10 +32,6 @@ export async function seed({ log = console.log } = {}) {
   invalidateCurrencyCache();
   log(`  currencies  ${CURRENCIES.length}`);
 
-  for (const p of PLANS) {
-    await container("plans").items.upsert({ ...p, baseCurrency: config.baseCurrency });
-  }
-  log(`  plans       ${PLANS.length}`);
 
   const { salt, hash } = hashPassword(DEMO_COMPANY.password);
   await container("companies").items.upsert({
@@ -45,6 +42,13 @@ export async function seed({ log = console.log } = {}) {
     plan: DEMO_COMPANY.plan,
     displayCurrency: DEMO_COMPANY.displayCurrency,
     baseCurrency: config.baseCurrency,
+    country: "PK",
+    currency: "PKR",
+    timezone: "Asia/Karachi",
+    locale: "en-PK",
+    distanceUnit: "km",
+    subscription: { plan: "growth", status: "active", provider: "comp", startedAt: new Date().toISOString() },
+    branding: { displayName: DEMO_COMPANY.name, bookingSlug: companyId, primaryColor: "#0f766e", accentColor: "#f59e0b" },
     createdAt: new Date().toISOString(),
   });
   await container("users").items.upsert({
@@ -70,6 +74,7 @@ export async function seed({ log = console.log } = {}) {
       email: null,
       cnic: null,
       phoneDigits,
+      phoneE164: validatePhone(d.phone, { country: "PK" }).e164,
       pinSalt: pinCreds.salt,
       pinHash: pinCreds.hash,
       documents: { license: true, registration: true, cnicCopy: true },
@@ -107,6 +112,7 @@ export async function seed({ log = console.log } = {}) {
   }
   log(`  bookings    ${BOOKINGS.length}`);
 
+  await seedUk({ log });
   return { companyId };
 }
 

@@ -1,10 +1,18 @@
-import { present } from "./currency.js";
+import { companyContext } from "./company.js";
+import { format, getCurrency, present } from "./currency.js";
 
-/** Adds a display-currency `fare` object to a booking document. */
+/**
+ * Adds a display-currency `fare` object to a booking document. Shown in the
+ * currency it was quoted in (the default), it is exactly the quoted amount.
+ */
 export async function presentBooking(b, displayCurrency) {
+  const code = String(displayCurrency || b.quoteCurrency || "").toUpperCase();
+  let fare = await present(b.fareBase, code);
+  const quoted = code === b.quoteCurrency && b.quoteAmount != null ? await getCurrency(code) : null;
+  if (quoted) fare = { ...fare, amount: b.quoteAmount, formatted: format(b.quoteAmount, quoted) };
   return {
     ...b,
-    fare: await present(b.fareBase, displayCurrency),
+    fare,
     quote: {
       amount: b.quoteAmount,
       currency: b.quoteCurrency,
@@ -25,7 +33,7 @@ export async function presentPlan(p, displayCurrency) {
 export function publicCompany(c) {
   if (!c) return null;
   const { passwordHash, passwordSalt, _rid, _self, _etag, _attachments, _ts, ...rest } = c;
-  return rest;
+  return { ...rest, market: companyContext(c) };
 }
 
 /**

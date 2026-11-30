@@ -24,6 +24,7 @@ if (!secret) {
 const TTL_SECONDS = {
   operator: 12 * 60 * 60,
   driver: 7 * 24 * 60 * 60,
+  track: 14 * 24 * 60 * 60,
 };
 
 const b64 = (buf) => Buffer.from(buf).toString("base64url");
