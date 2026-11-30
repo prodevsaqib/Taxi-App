@@ -1,7 +1,8 @@
 import "dotenv/config";
 
 export const config = {
-  port: Number(process.env.PORT || 4000),
+  // On Windows App Service (iisnode) PORT is a named pipe, not a number, so keep it as-is.
+  port: /^d+$/.test(process.env.PORT || "") ? Number(process.env.PORT) : process.env.PORT || 4000,
   cosmos: {
     endpoint: process.env.COSMOS_ENDPOINT || "https://localhost:8081",
     key:
