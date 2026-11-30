@@ -21,22 +21,47 @@ export const client = new CosmosClient({
 let databaseRef = null;
 const containerRefs = {};
 
+/** What initCosmos() is doing right now, and how it last failed. Shown on /api/health. */
+export const initState = { stage: "not started", error: null };
+
+/** Fails a Cosmos call that hangs instead of letting start-up stall silently. */
+function withTimeout(promise, label, ms = 60_000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Creates the database and every container if they do not exist yet. */
 export async function initCosmos() {
-  const { database } = await client.databases.createIfNotExists({
-    id: config.cosmos.database,
-  });
-  databaseRef = database;
+  initState.error = null;
+  try {
+    initState.stage = `database ${config.cosmos.database}`;
+    const { database } = await withTimeout(
+      client.databases.createIfNotExists({ id: config.cosmos.database }),
+      initState.stage,
+    );
+    databaseRef = database;
 
-  for (const spec of Object.values(CONTAINERS)) {
-    const { container } = await database.containers.createIfNotExists({
-      id: spec.id,
-      partitionKey: { paths: [spec.partitionKey] },
-    });
-    containerRefs[spec.id] = container;
+    for (const spec of Object.values(CONTAINERS)) {
+      initState.stage = `container ${spec.id}`;
+      const { container } = await withTimeout(
+        database.containers.createIfNotExists({
+          id: spec.id,
+          partitionKey: { paths: [spec.partitionKey] },
+        }),
+        initState.stage,
+      );
+      containerRefs[spec.id] = container;
+    }
+
+    initState.stage = "ready";
+    return { database, containers: containerRefs };
+  } catch (err) {
+    initState.error = `${initState.stage}: ${err.code ? `[${err.code}] ` : ""}${err.message}`;
+    throw err;
   }
-
-  return { database, containers: containerRefs };
 }
 
 export function db() {
