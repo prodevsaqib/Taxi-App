@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { api, getToken, setToken, UNAUTHORIZED_EVENT } from "../lib/api";
 
 const DriverAuthContext = createContext(null);
 const STORAGE_KEY = "fleetline.driver";
 
 function read() {
+  if (!getToken("driver")) return null;
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
   } catch {
@@ -22,13 +23,15 @@ export function DriverAuthProvider({ children }) {
 
   const persist = useCallback((next) => {
     setSession(next);
+    if (!next) setToken("driver", null);
     if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     else localStorage.removeItem(STORAGE_KEY);
   }, []);
 
   const login = useCallback(
     async (phone, pin) => {
-      const { driver, company } = await api.driverLogin(phone, pin);
+      const { driver, company, token } = await api.driverLogin(phone, pin);
+      setToken("driver", token);
       const next = { driver, company };
       persist(next);
       return next;
@@ -37,6 +40,12 @@ export function DriverAuthProvider({ children }) {
   );
 
   const logout = useCallback(() => persist(null), [persist]);
+
+  useEffect(() => {
+    const onUnauthorized = (e) => e.detail === "driver" && persist(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [persist]);
 
   /** Keeps the cached driver record in step after a status change. */
   const updateDriver = useCallback(

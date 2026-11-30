@@ -10,23 +10,59 @@ function qs(params = {}) {
   return str ? `?${str}` : "";
 }
 
-async function request(path, { method = "GET", body, params } = {}) {
+/**
+ * Session tokens. Operators (dispatch staff) and drivers keep separate tokens
+ * so one browser can be signed in as both. Driver-portal paths use the driver
+ * token; everything else uses the operator token.
+ */
+export const TOKEN_KEYS = { operator: "fleetline.token", driver: "fleetline.driverToken" };
+
+export function setToken(kind, token) {
+  if (token) localStorage.setItem(TOKEN_KEYS[kind], token);
+  else localStorage.removeItem(TOKEN_KEYS[kind]);
+}
+
+export function getToken(kind) {
+  return localStorage.getItem(TOKEN_KEYS[kind]) || "";
+}
+
+/** Fired when the API rejects a token, so the matching session can sign out. */
+export const UNAUTHORIZED_EVENT = "fleetline:unauthorized";
+
+async function request(path, { method = "GET", body, params, headers: extra } = {}) {
+  const kind = path.startsWith("/driver/") ? "driver" : "operator";
+  const token = getToken(kind);
+  const headers = { ...extra };
+  if (body) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   let res;
   try {
     res = await fetch(`${BASE}${path}${qs(params)}`, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new Error("Cannot reach the FleetLine API. Is the backend running on port 4000?");
+    throw new Error("Cannot reach the FleetLine API. Check your connection and try again.");
   }
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { error: text };
+  }
+  if (res.status === 401 && token) {
+    setToken(kind, null);
+    window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: kind }));
+  }
   if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
   return data;
 }
+
+export { request };
 
 export const api = {
   health: () => request("/health"),
@@ -38,7 +74,13 @@ export const api = {
 
   signup: (body) => request("/auth/signup", { method: "POST", body }),
   login: (body) => request("/auth/login", { method: "POST", body }),
-  updateCompany: (id, body) => request(`/auth/company/${id}`, { method: "PATCH", body }),
+  updateCompany: (body) => request("/auth/company", { method: "PATCH", body }),
+  me: () => request("/auth/me"),
+  changePassword: (body) => request("/auth/password", { method: "POST", body }),
+
+  users: () => request("/users"),
+  createUser: (body) => request("/users", { method: "POST", body }),
+  updateUser: (id, body) => request(`/users/${id}`, { method: "PATCH", body }),
 
   drivers: (params) => request("/drivers", { params }),
   createDriver: (body) => request("/drivers", { method: "POST", body }),

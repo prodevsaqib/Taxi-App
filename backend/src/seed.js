@@ -45,6 +45,14 @@ export async function seed({ log = console.log } = {}) {
     plan: DEMO_COMPANY.plan,
     displayCurrency: DEMO_COMPANY.displayCurrency,
     baseCurrency: config.baseCurrency,
+    createdAt: new Date().toISOString(),
+  });
+  await container("users").items.upsert({
+    id: `U-${companyId}`,
+    companyId,
+    email: DEMO_COMPANY.email.toLowerCase(),
+    name: `${DEMO_COMPANY.name} owner`,
+    role: "owner",
     passwordSalt: salt,
     passwordHash: hash,
     createdAt: new Date().toISOString(),

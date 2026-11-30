@@ -16,7 +16,8 @@ function startOfToday() {
 /** GET /api/stats/overview?companyId=&currency= — dashboard headline numbers. */
 router.get("/overview", async (req, res, next) => {
   try {
-    const { companyId, currency } = req.query;
+    const { companyId } = req.auth;
+    const { currency } = req.query;
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
 
     const since = startOfToday();
@@ -60,7 +61,8 @@ router.get("/overview", async (req, res, next) => {
 /** GET /api/stats/reports?companyId=&currency=&status=&range=&driver=&q= — filtered totals. */
 router.get("/reports", async (req, res, next) => {
   try {
-    const { companyId, currency, status, range = "all", driver, q } = req.query;
+    const { companyId } = req.auth;
+    const { currency, status, range = "all", driver, q } = req.query;
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
 
     let sql = "SELECT * FROM c WHERE c.companyId = @companyId";

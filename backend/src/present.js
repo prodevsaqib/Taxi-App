@@ -38,3 +38,10 @@ export function publicDriver(d) {
   const { pinHash, pinSalt, _rid, _self, _etag, _attachments, _ts, ...rest } = d;
   return { ...rest, hasPin: Boolean(pinHash) };
 }
+
+/** Strips a staff user's password credentials and Cosmos metadata. */
+export function publicUser(u) {
+  if (!u) return null;
+  const { passwordHash, passwordSalt, _rid, _self, _etag, _attachments, _ts, ...rest } = u;
+  return rest;
+}
