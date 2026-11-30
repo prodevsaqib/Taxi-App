@@ -56,24 +56,29 @@ app.use((err, _req, res, _next) => {
 const conn = describeConnection();
 console.log(`Cosmos → ${conn.endpoint} / ${conn.database}${conn.emulator ? " (emulator)" : ""}`);
 
+// Listen straight away so the host (Azure App Service) sees a healthy process
+// even while Cosmos is still connecting. /api/health reports 503 until it is ready.
+app.listen(config.port, () =>
+  console.log(`FleetLine API listening on port ${config.port}`),
+);
+
 initCosmos()
   .then(async () => {
     console.log(`Containers ready: ${conn.containers.join(", ")}`);
 
-    // First run against a fresh emulator: load reference + demo data automatically.
+    // First run against an empty database: load reference + demo data automatically.
     const [currencyCount] = await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
     if (!currencyCount) {
       console.log("Empty database detected — seeding…");
       await seed({ log: (l) => console.log(l) });
     }
-
-    app.listen(config.port, () =>
-      console.log(`FleetLine API listening on http://localhost:${config.port}`),
-    );
   })
   .catch((err) => {
     console.error("\nCould not reach Cosmos DB.");
     console.error(`  ${err.message}`);
-    console.error("\nIs the Azure Cosmos DB Emulator running? Start it, then retry.\n");
-    process.exit(1);
+    console.error(
+      conn.emulator
+        ? "\nIs the Azure Cosmos DB Emulator running? Start it, then restart the API.\n"
+        : "\nCheck the COSMOS_ENDPOINT and COSMOS_KEY settings, then restart the API.\n",
+    );
   });
