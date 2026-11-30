@@ -15,6 +15,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+app.get("/", (_req, res) => res.json({ name: "FleetLine API", health: "/api/health" }));
+
 app.get("/api/health", async (_req, res) => {
   try {
     await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
