@@ -77,15 +77,20 @@ export async function initCosmos() {
   }
 }
 
+/**
+ * Database and container references are just names until a request is made, so
+ * hand them out even before initCosmos() finishes. Requests served while the
+ * API is still starting (after a deploy or an App Service restart) then work as
+ * long as the containers already exist, instead of failing with "Unknown container".
+ */
 export function db() {
-  if (!databaseRef) throw new Error("Cosmos not initialised — call initCosmos() first");
-  return databaseRef;
+  return (databaseRef ??= client.database(config.cosmos.database));
 }
 
 export function container(name) {
-  const ref = containerRefs[name];
-  if (!ref) throw new Error(`Unknown container "${name}"`);
-  return ref;
+  if (containerRefs[name]) return containerRefs[name];
+  if (!CONTAINERS[name]) throw new Error(`Unknown container "${name}"`);
+  return (containerRefs[name] = db().container(CONTAINERS[name].id));
 }
 
 /** Runs a parameterised SQL query and returns the resource array. */
