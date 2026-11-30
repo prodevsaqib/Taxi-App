@@ -35,11 +35,13 @@ function withTimeout(promise, label, ms = 60_000) {
 
 /** Creates the database and every container if they do not exist yet. */
 export async function initCosmos() {
-  initState.error = null;
   try {
     initState.stage = `database ${config.cosmos.database}`;
     const { database } = await withTimeout(
-      client.databases.createIfNotExists({ id: config.cosmos.database }),
+      client.databases.createIfNotExists({
+        id: config.cosmos.database,
+        ...(config.cosmos.databaseThroughput > 0 && { throughput: config.cosmos.databaseThroughput }),
+      }),
       initState.stage,
     );
     databaseRef = database;
@@ -57,9 +59,20 @@ export async function initCosmos() {
     }
 
     initState.stage = "ready";
+    initState.error = null;
     return { database, containers: containerRefs };
   } catch (err) {
     initState.error = `${initState.stage}: ${err.code ? `[${err.code}] ` : ""}${err.message}`;
+    if (/total throughput limit/i.test(err.message)) {
+      // The database already exists without shared throughput, so every container
+      // needs its own 400 RU/s. Recreating it lets the containers share one budget.
+      initState.error =
+        `Database "${config.cosmos.database}" was created without shared throughput, so each ` +
+        `container needs its own RU/s and the account limit is reached. Delete the ` +
+        `"${config.cosmos.database}" database in Data Explorer, then open /api/health: it is ` +
+        `recreated with ${config.cosmos.databaseThroughput} RU/s shared by all containers. (${initState.error})`;
+    }
+    err.fromCosmosInit = true;
     throw err;
   }
 }
