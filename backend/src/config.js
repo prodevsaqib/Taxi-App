@@ -16,6 +16,13 @@ export const config = {
     databaseThroughput: Number(process.env.COSMOS_DATABASE_THROUGHPUT ?? 400),
   },
   baseCurrency: (process.env.BASE_CURRENCY || "PKR").toUpperCase(),
+  // Browser-side Google Maps settings, served to the frontend by GET /api/config.
+  // The key ends up in the browser either way, so restrict it by HTTP referrer.
+  googleMaps: {
+    apiKey: process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || "",
+    mapId: process.env.GOOGLE_MAPS_MAP_ID || process.env.VITE_GOOGLE_MAPS_MAP_ID || "",
+    region: process.env.GOOGLE_MAPS_REGION || process.env.VITE_GOOGLE_MAPS_REGION || "",
+  },
 };
 
 // The emulator serves a self-signed certificate. Node rejects it by default,

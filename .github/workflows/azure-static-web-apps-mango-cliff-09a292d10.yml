@@ -26,10 +26,6 @@ jobs:
         env:
           # Baked into the bundle at build time; the API runs on Azure App Service.
           VITE_API_URL: https://taxi-app-9e8db886-fjc2g4f7b7h9dgbp.westus3-01.azurewebsites.net/api
-          # Vite inlines VITE_* values at build time, so they must be set here (as a
-          # GitHub secret), not in the Static Web App's runtime environment variables.
-          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
-          VITE_GOOGLE_MAPS_REGION: PK
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_MANGO_CLIFF_09A292D10 }}
           repo_token: ${{ secrets.GITHUB_TOKEN }} # Used for Github integrations (i.e. PR comments)
