@@ -21,7 +21,8 @@ const clean = publicDriver;
 /** GET /api/drivers?companyId=&status=&type=&q=&sort=rating|trips */
 router.get("/", async (req, res, next) => {
   try {
-    const { companyId, status, type, q, sort = "rating" } = req.query;
+    const { companyId } = req.auth;
+    const { status, type, q, sort = "rating" } = req.query;
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
 
     let sql = "SELECT * FROM c WHERE c.companyId = @companyId";
@@ -51,7 +52,8 @@ router.get("/", async (req, res, next) => {
 /** POST /api/drivers — driver onboarding. */
 router.post("/", async (req, res, next) => {
   try {
-    const { companyId, name, phone, email, cnic, vehicle, plate, type, documents, pin } =
+    const { companyId } = req.auth;
+    const { name, phone, email, cnic, vehicle, plate, type, documents, pin } =
       req.body || {};
     if (!companyId || !name) {
       return res.status(400).json({ error: "companyId and name are required" });
@@ -99,7 +101,7 @@ router.post("/", async (req, res, next) => {
 /** PATCH /api/drivers/:id?companyId= — status/detail updates. */
 router.patch("/:id", async (req, res, next) => {
   try {
-    const { companyId } = req.query;
+    const { companyId } = req.auth;
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
 
     const existing = await readItem("drivers", req.params.id, companyId);
@@ -135,7 +137,7 @@ router.patch("/:id", async (req, res, next) => {
 /** PUT /api/drivers/:id/pin?companyId= — dispatcher sets or resets a login PIN. */
 router.put("/:id/pin", async (req, res, next) => {
   try {
-    const { companyId } = req.query;
+    const { companyId } = req.auth;
     const { pin } = req.body || {};
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
     if (!/^\d{4}$/.test(String(pin ?? ""))) {

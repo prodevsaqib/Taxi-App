@@ -11,6 +11,7 @@ export const CONTAINERS = {
   bookings: { id: "bookings", partitionKey: "/companyId" },
   currencies: { id: "currencies", partitionKey: "/code" },
   plans: { id: "plans", partitionKey: "/id" },
+  users: { id: "users", partitionKey: "/companyId" },
 };
 
 export const client = new CosmosClient({

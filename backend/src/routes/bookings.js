@@ -36,7 +36,8 @@ router.get("/estimate", async (req, res, next) => {
 /** GET /api/bookings?companyId=&currency=&status=&range=today|recent|all&driver=&q= */
 router.get("/", async (req, res, next) => {
   try {
-    const { companyId, currency, status, range = "all", driver, q } = req.query;
+    const { companyId } = req.auth;
+    const { currency, status, range = "all", driver, q } = req.query;
     if (!companyId) return res.status(400).json({ error: "companyId is required" });
 
     let sql = "SELECT * FROM c WHERE c.companyId = @companyId";
@@ -74,8 +75,8 @@ router.get("/", async (req, res, next) => {
  */
 router.post("/", async (req, res, next) => {
   try {
+    const { companyId } = req.auth;
     const {
-      companyId,
       customer,
       phone,
       pickup,
@@ -163,7 +164,8 @@ router.post("/", async (req, res, next) => {
 /** PATCH /api/bookings/:id/assign?companyId= — body { driverId } */
 router.patch("/:id/assign", async (req, res, next) => {
   try {
-    const { companyId, currency } = req.query;
+    const { companyId } = req.auth;
+    const { currency } = req.query;
     const { driverId } = req.body || {};
     if (!companyId || !driverId) {
       return res.status(400).json({ error: "companyId and driverId are required" });
@@ -199,7 +201,8 @@ router.patch("/:id/assign", async (req, res, next) => {
 /** PATCH /api/bookings/:id/status?companyId= — body { status } */
 router.patch("/:id/status", async (req, res, next) => {
   try {
-    const { companyId, currency } = req.query;
+    const { companyId } = req.auth;
+    const { currency } = req.query;
     const { status } = req.body || {};
     const allowed = ["waiting", "assigned", "in-progress", "completed", "cancelled"];
     if (!companyId || !allowed.includes(status)) {

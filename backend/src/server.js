@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import { authStatus, requireOperator, requirePlatformAdmin } from "./auth.js";
 import { config } from "./config.js";
 import { describeConnection, initCosmos, initState, query } from "./cosmos.js";
 import authRoutes from "./routes/auth.js";
@@ -9,10 +10,18 @@ import driverPortalRoutes from "./routes/driver.js";
 import driverRoutes from "./routes/drivers.js";
 import planRoutes from "./routes/plans.js";
 import statsRoutes from "./routes/stats.js";
+import userRoutes from "./routes/users.js";
 import { seed } from "./seed.js";
 
 const app = express();
-app.use(cors());
+app.set("trust proxy", true);
+app.use(
+  cors(
+    config.corsOrigins.length
+      ? { origin: config.corsOrigins, allowedHeaders: ["Content-Type", "Authorization", "X-Admin-Key"] }
+      : undefined,
+  ),
+);
 app.use(express.json());
 
 app.get("/", (_req, res) => res.json({ name: "FleetLine API", health: "/api/health" }));
@@ -25,7 +34,12 @@ app.get("/api/config", (_req, res) => {
 app.get("/api/health", async (_req, res) => {
   try {
     await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
-    res.json({ ok: true, cosmos: describeConnection(), baseCurrency: config.baseCurrency });
+    res.json({
+      ok: true,
+      cosmos: describeConnection(),
+      baseCurrency: config.baseCurrency,
+      auth: authStatus(),
+    });
   } catch (err) {
     // Start-up failed earlier (e.g. Cosmos was misconfigured): try again in the
     // background, so fixing Cosmos does not need an API restart.
@@ -39,8 +53,8 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
-/** POST /api/seed — (re)load reference and demo data into the emulator. */
-app.post("/api/seed", async (_req, res, next) => {
+/** POST /api/seed — (re)load reference and demo data. Platform admin only. */
+app.post("/api/seed", requirePlatformAdmin, async (_req, res, next) => {
   try {
     const lines = [];
     const result = await seed({ log: (l) => lines.push(l.trim()) });
@@ -53,10 +67,11 @@ app.post("/api/seed", async (_req, res, next) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/currencies", currencyRoutes);
 app.use("/api/plans", planRoutes);
-app.use("/api/drivers", driverRoutes);
+app.use("/api/drivers", requireOperator, driverRoutes);
 app.use("/api/driver", driverPortalRoutes);
-app.use("/api/bookings", bookingRoutes);
-app.use("/api/stats", statsRoutes);
+app.use("/api/bookings", requireOperator, bookingRoutes);
+app.use("/api/stats", requireOperator, statsRoutes);
+app.use("/api/users", requireOperator, userRoutes);
 
 app.use((_req, res) => res.status(404).json({ error: "Not found" }));
 

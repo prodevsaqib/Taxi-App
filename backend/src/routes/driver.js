@@ -1,5 +1,7 @@
 import { Router } from "express";
+import { issueToken, requireDriverToken } from "../auth.js";
 import { container, query, readItem } from "../cosmos.js";
+import { loginLimiter } from "../rateLimit.js";
 import { verifyPassword } from "../password.js";
 import { normalizePhone } from "../phone.js";
 import { presentBookings, publicDriver } from "../present.js";
@@ -11,28 +13,26 @@ const router = Router();
  * Driver-facing endpoints. Drivers sign in with their phone number and a
  * 4-digit PIN set by their dispatcher.
  *
- * Every route re-reads the driver from Cosmos and checks that the record it is
- * about to touch belongs to them, so a tampered driverId cannot reach another
- * driver's trips. This is ownership checking, not session security — there are
- * no tokens yet, so treat it as demo-grade auth.
+ * Login returns a signed driver token. Every other route takes the driver and
+ * company from that token, re-reads the driver from Cosmos and checks that the
+ * record it is about to touch belongs to them.
  */
 
+// Everything except /login needs a driver token.
+router.use((req, res, next) => (req.path === "/login" ? next() : requireDriverToken(req, res, next)));
+
 async function requireDriver(req, res) {
-  const { driverId, companyId } = { ...req.query, ...req.body };
-  if (!driverId || !companyId) {
-    res.status(400).json({ error: "driverId and companyId are required" });
-    return null;
-  }
+  const { driverId, companyId } = req.auth;
   const driver = await readItem("drivers", driverId, companyId);
-  if (!driver) {
-    res.status(404).json({ error: "Driver not found" });
+  if (!driver || driver.disabled) {
+    res.status(401).json({ error: "Please sign in again" });
     return null;
   }
   return driver;
 }
 
 /** POST /api/driver/login — body { phone, pin } */
-router.post("/login", async (req, res, next) => {
+router.post("/login", loginLimiter({ perHandle: 5, handleOf: (b) => normalizePhone(b.phone) }), async (req, res, next) => {
   try {
     const { phone, pin } = req.body || {};
     const phoneDigits = normalizePhone(phone);
@@ -46,7 +46,11 @@ router.post("/login", async (req, res, next) => {
     }
 
     const company = await readItem("companies", driver.companyId, driver.companyId);
+    if (driver.disabled || company?.suspended) {
+      return res.status(403).json({ error: "Your account is disabled. Contact your operator." });
+    }
     res.json({
+      token: issueToken({ kind: "driver", driverId: driver.id, companyId: driver.companyId }),
       driver: publicDriver(driver),
       company: company ? { id: company.id, name: company.name } : null,
     });
