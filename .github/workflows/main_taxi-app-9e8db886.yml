@@ -7,25 +7,31 @@ on:
   push:
     branches:
       - 'main'
+    paths:
+      - 'backend/**'
+      - '.github/workflows/main_taxi-app-9e8db886.yml'
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read #This is required for actions/checkout
+    defaults:
+      run:
+        working-directory: backend # the API lives in backend/, not the repo root
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Node.js version
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: '~26'
 
       - name: npm install, build, and test
         run: |
-          npm install
+          npm ci --omit=dev
           npm run build --if-present
           npm run test --if-present
       
@@ -33,7 +39,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: node-app
-          path: .
+          path: backend
+          include-hidden-files: false
 
   deploy:
     runs-on: ubuntu-latest
