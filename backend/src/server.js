@@ -22,6 +22,9 @@ app.get("/api/health", async (_req, res) => {
     await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
     res.json({ ok: true, cosmos: describeConnection(), baseCurrency: config.baseCurrency });
   } catch (err) {
+    // Start-up failed earlier (e.g. Cosmos was misconfigured): try again in the
+    // background, so fixing Cosmos does not need an API restart.
+    if (initState.error) startCosmos();
     res.status(503).json({
       ok: false,
       error: initState.error || err.message,
@@ -69,23 +72,38 @@ app.listen(config.port, () =>
   console.log(`FleetLine API listening on port ${config.port}`),
 );
 
-initCosmos()
-  .then(async () => {
-    console.log(`Containers ready: ${conn.containers.join(", ")}`);
+let starting = null;
 
-    // First run against an empty database: load reference + demo data automatically.
-    const [currencyCount] = await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
-    if (!currencyCount) {
-      console.log("Empty database detected — seeding…");
-      await seed({ log: (l) => console.log(l) });
-    }
-  })
-  .catch((err) => {
-    console.error("\nCould not reach Cosmos DB.");
-    console.error(`  ${err.message}`);
-    console.error(
-      conn.emulator
-        ? "\nIs the Azure Cosmos DB Emulator running? Start it, then restart the API.\n"
-        : "\nCheck the COSMOS_ENDPOINT and COSMOS_KEY settings, then restart the API.\n",
-    );
-  });
+/** Connects to Cosmos, creates what is missing and seeds an empty database. Safe to call again. */
+function startCosmos() {
+  starting ??= initCosmos()
+    .then(async () => {
+      console.log(`Containers ready: ${conn.containers.join(", ")}`);
+
+      // First run against an empty database: load reference + demo data automatically.
+      const [currencyCount] = await query("currencies", { query: "SELECT VALUE COUNT(1) FROM c" });
+      if (!currencyCount) {
+        initState.stage = "seeding demo data";
+        console.log("Empty database detected — seeding…");
+        await seed({ log: (l) => console.log(l) });
+        initState.stage = "ready";
+      }
+    })
+    .catch((err) => {
+      // initCosmos() records its own failures; anything else (e.g. seeding) is recorded here.
+      if (!err.fromCosmosInit) initState.error = `${initState.stage}: ${err.message}`;
+      console.error("\nCould not reach Cosmos DB.");
+      console.error(`  ${initState.error}`);
+      console.error(
+        conn.emulator
+          ? "\nIs the Azure Cosmos DB Emulator running? Start it, then retry.\n"
+          : "\nCheck the COSMOS_ENDPOINT and COSMOS_KEY settings, then retry.\n",
+      );
+    })
+    .finally(() => {
+      starting = null;
+    });
+  return starting;
+}
+
+startCosmos();

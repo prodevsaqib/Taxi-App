@@ -10,6 +10,10 @@ export const config = {
       // Well-known public key baked into every Cosmos DB emulator install.
       "C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==",
     database: process.env.COSMOS_DATABASE || "fleetline",
+    // RU/s shared by every container in the database. Sharing keeps all five
+    // containers inside a 400 RU/s budget (free tier caps an account at 1000).
+    // Set to 0 for a serverless account, which does not accept throughput.
+    databaseThroughput: Number(process.env.COSMOS_DATABASE_THROUGHPUT ?? 400),
   },
   baseCurrency: (process.env.BASE_CURRENCY || "PKR").toUpperCase(),
 };
