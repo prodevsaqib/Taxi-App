@@ -10,9 +10,49 @@ export const CONTAINERS = {
   drivers: { id: "drivers", partitionKey: "/companyId" },
   bookings: { id: "bookings", partitionKey: "/companyId" },
   currencies: { id: "currencies", partitionKey: "/code" },
-  plans: { id: "plans", partitionKey: "/id" },
   users: { id: "users", partitionKey: "/companyId" },
+  // Low-volume per-company records share one container, told apart by `type`,
+  // so the database stays well inside Cosmos's container and RU limits.
+  records: { id: "records", partitionKey: "/companyId" },
 };
+
+/** Logical collections stored in the shared `records` container. */
+const LOGICAL = { accounts: "account", invoices: "invoice", messages: "message", audit: "audit" };
+
+/**
+ * Wraps the shared container so callers use a logical name (container("accounts"))
+ * and never see the `type` discriminator: writes add it, reads check it.
+ */
+function logicalContainer(name) {
+  const type = LOGICAL[name];
+  const physical = () => container("records");
+  return {
+    items: {
+      create: (doc) => physical().items.create({ ...doc, type }),
+      upsert: (doc) => physical().items.upsert({ ...doc, type }),
+      query: (spec, options) => physical().items.query(scopeQuery(spec, type), options),
+    },
+    item: (id, pk) => {
+      const item = physical().item(id, pk);
+      return {
+        read: async () => {
+          const r = await item.read();
+          return r.resource && r.resource.type !== type ? { ...r, resource: undefined } : r;
+        },
+        delete: () => item.delete(),
+      };
+    },
+  };
+}
+
+/** Adds `c.type = @__type` to a query on a logical collection. */
+function scopeQuery(spec, type) {
+  const s = typeof spec === "string" ? { query: spec, parameters: [] } : spec;
+  const sql = /\bWHERE\b/i.test(s.query)
+    ? s.query.replace(/\bWHERE\b/i, "WHERE c.type = @__type AND")
+    : s.query.replace(/\bFROM c\b/i, "FROM c WHERE c.type = @__type");
+  return { query: sql, parameters: [...(s.parameters || []), { name: "@__type", value: type }] };
+}
 
 export const client = new CosmosClient({
   endpoint: config.cosmos.endpoint,
@@ -90,6 +130,7 @@ export function db() {
 
 export function container(name) {
   if (containerRefs[name]) return containerRefs[name];
+  if (LOGICAL[name]) return (containerRefs[name] = logicalContainer(name));
   if (!CONTAINERS[name]) throw new Error(`Unknown container "${name}"`);
   return (containerRefs[name] = db().container(CONTAINERS[name].id));
 }

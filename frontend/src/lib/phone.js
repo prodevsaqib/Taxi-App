@@ -1,26 +1,24 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js/min";
+
 /**
- * Phone parsing and validation for the browser.
+ * Phone parsing and validation for every market (UK, US, Pakistan, and any
+ * number written in international form).
  *
- * Mirrors backend/src/phone.js so the inline error a user sees matches the one
- * the API would return. The server remains the authority — this copy only
- * exists so the form can respond immediately. Change both together.
+ * Copy of backend/src/phone.js (the authority) for instant feedback in forms.
+ * Change both together.
  *
- * Accepted:
- *   0300 1234567       Pakistani mobile (11 digits, leading 03)
- *   +92 300 1234567    same number in international form
- *   042 35771234       Pakistani landline (10–11 digits, leading 0)
- *   +971 50 123 4567   any international number, 8–15 digits
+ * A number is stored as typed (for display) plus its E.164 form (`+447700900123`)
+ * for matching. Older records only have `phoneDigits` in Pakistani local form,
+ * so lookups also try that.
  */
 
-const FORMATTING = /[\s\-().]/g;
-
-/** Characters a phone field is allowed to contain as the user types. */
-export const PHONE_INPUT_PATTERN = /[^\d+\s\-()]/g;
+const EXAMPLES = { GB: "07911 123456", US: "(201) 555-0123", PK: "0300 1234567" };
 
 export function stripFormatting(input) {
-  return String(input ?? "").replace(FORMATTING, "");
+  return String(input ?? "").replace(/[\s\-().]/g, "");
 }
 
+/** Legacy Pakistani-local digits, as stored before E.164: 03001234567 */
 export function normalizePhone(input) {
   let s = stripFormatting(input);
   if (s.startsWith("+")) s = s.slice(1);
@@ -29,50 +27,55 @@ export function normalizePhone(input) {
   return s.replace(/\D/g, "");
 }
 
-/** Pretty local form for display: 0300 1234567 */
-export function formatPhone(input) {
-  const d = normalizePhone(input);
-  if (d.length === 11 && d.startsWith("0")) return `${d.slice(0, 4)} ${d.slice(4)}`;
-  return stripFormatting(input) || d;
+/** Parses with the given default country; international (+…) input ignores it. */
+export function parsePhone(input, country = "GB") {
+  const raw = String(input ?? "").trim().replace(/^00/, "+");
+  if (!raw) return null;
+  const parsed = parsePhoneNumberFromString(raw, String(country || "GB").toUpperCase());
+  return parsed && parsed.isValid() ? parsed : null;
 }
 
-export function validatePhone(input, { required = true } = {}) {
-  const raw = String(input ?? "").trim();
+/** Every E.164 form a typed number could mean in our markets (for login lookups). */
+export function candidateE164(input, countries = ["GB", "US", "PK"]) {
+  const set = new Set();
+  for (const c of countries) {
+    const p = parsePhone(input, c);
+    if (p) set.add(p.number);
+  }
+  return [...set];
+}
 
+export function formatPhone(input, country = "GB") {
+  const p = parsePhone(input, country);
+  return p ? (p.country === String(country).toUpperCase() ? p.formatNational() : p.formatInternational()) : String(input ?? "");
+}
+
+/**
+ * Returns { ok, digits, e164, error }. `required: false` lets an empty value
+ * pass, for optional fields such as a passenger's contact number.
+ */
+export function validatePhone(input, { required = true, country = "GB" } = {}) {
+  const raw = String(input ?? "").trim();
   if (!raw) {
     return required
-      ? { ok: false, digits: "", error: "Phone number is required" }
-      : { ok: true, digits: "" };
+      ? { ok: false, digits: "", e164: "", error: "Phone number is required" }
+      : { ok: true, digits: "", e164: "" };
   }
-
-  const cleaned = stripFormatting(raw);
-  if (!/^\+?\d+$/.test(cleaned)) {
-    return { ok: false, digits: "", error: "Phone number can only contain digits" };
+  if (!/^\+?\d+$/.test(stripFormatting(raw))) {
+    return { ok: false, digits: "", e164: "", error: "Phone number can only contain digits" };
   }
-
-  const digits = normalizePhone(raw);
-
-  if (digits.startsWith("03")) {
-    return digits.length === 11
-      ? { ok: true, digits }
-      : {
-          ok: false,
-          digits,
-          error: "Pakistani mobile numbers are 11 digits, e.g. 0300 1234567",
-        };
+  const parsed = parsePhone(raw, country);
+  if (!parsed) {
+    const example = EXAMPLES[String(country).toUpperCase()] || "+44 7911 123456";
+    return {
+      ok: false,
+      digits: normalizePhone(raw),
+      e164: "",
+      error: `Enter a valid phone number, e.g. ${example} (or +country code)`,
+    };
   }
-
-  if (digits.startsWith("0")) {
-    return digits.length >= 10 && digits.length <= 11
-      ? { ok: true, digits }
-      : { ok: false, digits, error: "Enter a valid phone number, e.g. 0300 1234567" };
-  }
-
-  return digits.length >= 8 && digits.length <= 15
-    ? { ok: true, digits }
-    : {
-        ok: false,
-        digits,
-        error: "Enter a valid number with country code, e.g. +971 50 123 4567",
-      };
+  return { ok: true, digits: normalizePhone(raw), e164: parsed.number };
 }
+
+/** Characters a phone field is allowed to contain as the user types. */
+export const PHONE_INPUT_PATTERN = /[^\d+\s\-()]/g;
