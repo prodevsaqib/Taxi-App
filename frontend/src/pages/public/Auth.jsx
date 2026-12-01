@@ -5,6 +5,7 @@ import { Button, Field, Input, Notice, Select } from "../../components/kit";
 import { PhoneInput } from "../../components/PhoneInput";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../lib/api";
+import { currencyOf, detectGeo } from "../../lib/geo";
 import { validatePhone } from "../../lib/phone";
 
 function AuthShell({ children, side }) {
@@ -126,7 +127,7 @@ export function Signup() {
     email: "",
     phone: "",
     password: "",
-    country: params.get("country") || "GB",
+    country: params.get("country") || "",
     plan: params.get("plan") || "growth",
     agree: false,
   });
@@ -138,11 +139,18 @@ export function Signup() {
     if (company) navigate("/app", { replace: true });
   }, [company, navigate]);
   useEffect(() => {
+    if (form.country) return;
+    detectGeo()
+      .then((g) => setForm((f) => (f.country ? f : { ...f, country: g.country })))
+      .catch(() => setForm((f) => (f.country ? f : { ...f, country: "GB" })));
+  }, [form.country]);
+  useEffect(() => {
+    if (!form.country) return;
     api.plans(form.country).then((d) => setPlans(d.plans.filter((p) => !p.contactSales))).catch(() => {});
   }, [form.country]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const ok = form.company && form.name && form.email && form.password.length >= 8 && form.agree && validatePhone(form.phone, { required: false, country: form.country }).ok;
+  const ok = form.country && form.company && form.name && form.email && form.password.length >= 8 && form.agree && validatePhone(form.phone, { required: false, country: form.country }).ok;
 
   async function submit(e) {
     e.preventDefault();
@@ -173,7 +181,7 @@ export function Signup() {
           <Field label="Your name" required>
             <Input autoComplete="name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </Field>
-          <Field label="Country">
+          <Field label="Country" hint={form.country ? `Your prices and dashboard will be in ${currencyOf(form.country)}. This cannot be changed later.` : undefined}>
             <Select
               value={form.country}
               onChange={(e) => set({ country: e.target.value })}

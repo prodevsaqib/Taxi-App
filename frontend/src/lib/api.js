@@ -73,6 +73,7 @@ export const api = {
     request(`/currencies/${code}`, { method: "PUT", body, headers: adminKey ? { "X-Admin-Key": adminKey } : undefined }),
 
   plans: (country = "GB") => request("/plans", { params: { country } }),
+  geo: (params) => request("/geo", { params }),
 
   // Operator auth and staff
   signup: (body) => request("/auth/signup", { method: "POST", body }),
@@ -89,7 +90,8 @@ export const api = {
   saveSettings: (body) => request("/settings", { method: "PUT", body }),
   testTariff: (body) => request("/settings/tariff/test", { method: "POST", body }),
   billing: () => request("/billing"),
-  checkout: (plan) => request("/billing/checkout", { method: "POST", body: { plan } }),
+  checkout: (plan, method) => request("/billing/checkout", { method: "POST", body: { plan, method } }),
+  demoPay: (paymentId, outcome) => request(`/billing/demo/${paymentId}`, { method: "POST", body: { outcome } }),
   billingPortal: () => request("/billing/portal", { method: "POST" }),
   cancelSubscription: () => request("/billing/cancel", { method: "POST" }),
   auditLog: (params) => request("/privacy/audit", { params }),
@@ -153,6 +155,9 @@ export const api = {
     companies: (key, q) => request("/admin/companies", { params: { q }, headers: { "X-Admin-Key": key } }),
     company: (key, id) => request(`/admin/companies/${id}`, { headers: { "X-Admin-Key": key } }),
     updateCompany: (key, id, body) => request(`/admin/companies/${id}`, { method: "PATCH", body, headers: { "X-Admin-Key": key } }),
+    deleteCompany: (key, id) => request(`/admin/companies/${id}`, { method: "DELETE", body: { confirm: id }, headers: { "X-Admin-Key": key } }),
+    gateways: (key) => request("/admin/gateways", { headers: { "X-Admin-Key": key } }),
+    updateGateway: (key, id, body) => request(`/admin/gateways/${id}`, { method: "PATCH", body, headers: { "X-Admin-Key": key } }),
   },
 };
 

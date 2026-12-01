@@ -1889,3 +1889,104 @@ textarea.k-input {
 .k-app :where(a) {
   color: var(--k-brand);
 }
+
+/* Payment method picker (Billing) */
+.k-method-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .k-method-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.k-method {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1.5px solid var(--k-border);
+  border-radius: var(--k-radius);
+  background: var(--k-surface);
+  color: var(--k-text);
+  cursor: pointer;
+  font: inherit;
+  min-height: 56px;
+}
+.k-method svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--k-muted);
+}
+.k-method span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.k-method small {
+  color: var(--k-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.k-method:hover {
+  border-color: var(--k-border-strong);
+}
+.k-method-on,
+.k-method-on:hover {
+  border-color: var(--k-brand);
+  background: var(--k-brand-soft);
+}
+.k-method-on svg {
+  color: var(--k-brand);
+}
+.k-method-mode {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--k-violet);
+}
+
+/* Super admin: gateway cards */
+.k-gw-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+@media (min-width: 900px) {
+  .k-gw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.k-gw .k-dl dd {
+  word-break: break-all;
+}
+
+/* Fixed company currency, shown in the top bar */
+.k-currency-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--k-border);
+  background: var(--k-surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--k-text-2);
+  white-space: nowrap;
+}
+.k-gw .k-dl {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.k-gw .k-dl dt {
+  overflow-wrap: anywhere;
+}

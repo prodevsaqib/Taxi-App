@@ -4,10 +4,12 @@ import { Link } from "react-router-dom";
 import { Spinner } from "../../components/kit";
 import { SiteFooter, SiteNav } from "../../components/Site";
 import { api } from "../../lib/api";
+import { detectGeo } from "../../lib/geo";
 
 const FAQ = [
   ["Do I need a card to start?", "No. The 14-day trial is free and needs no card. Choose a plan before it ends to keep dispatching; your data stays put."],
-  ["Is VAT included?", "UK prices exclude VAT, which is added at 20% on your FleetLine invoice."],
+  ["Is tax included?", "Prices exclude tax. UK invoices add 20% VAT, Pakistan invoices add 16% sales tax on services, and US prices exclude any applicable sales tax."],
+  ["How can I pay?", "In the UK and US by card (Stripe) or PayPal. In Pakistan by JazzCash or Easypaisa. Your billing currency is set by the country you sign up in."],
   ["Can I change plan later?", "Yes, upgrade or downgrade any time from Plan & billing. Changes apply straight away."],
   ["Does it work for TfL and council licensed operators?", "Yes. Booking records, driver and vehicle licence tracking and audit logs are built for PHV operator licence conditions."],
   ["Can I bring my existing data?", "Yes. Our team can import drivers, vehicles and account customers from a spreadsheet as part of onboarding."],
@@ -15,11 +17,17 @@ const FAQ = [
 ];
 
 export default function Pricing() {
-  const [country, setCountry] = useState("GB");
+  const [country, setCountry] = useState(null);
   const [data, setData] = useState(null);
   useEffect(() => {
+    detectGeo()
+      .then((g) => setCountry((c) => c || g.country))
+      .catch(() => setCountry((c) => c || "GB"));
+  }, []);
+  useEffect(() => {
+    if (!country) return;
     setData(null);
-    api.plans(country).then(setData).catch(() => setData({ plans: [] }));
+    api.plans(country).then(setData).catch(() => setData({ plans: [], paymentMethods: [] }));
   }, [country]);
 
   return (
@@ -44,6 +52,11 @@ export default function Pricing() {
               ))}
             </div>
           </div>
+          {data?.paymentMethods?.length > 0 && (
+            <p className="k-muted k-small" style={{ textAlign: "center", marginTop: 12 }}>
+              Prices in {data.currency}. Pay with {data.paymentMethods.map((m) => m.name).join(" or ")}.
+            </p>
+          )}
           {!data ? (
             <Spinner />
           ) : (

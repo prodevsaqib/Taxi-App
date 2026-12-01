@@ -211,6 +211,9 @@ export default function AppLayout() {
             </button>
             <div className="k-top-title">{title}</div>
             <div className="k-top-right">
+              <span className="k-currency-chip" title={`All amounts are in ${market.currency}, set by your country at signup`}>
+                {market.currency}
+              </span>
               <Clock market={market} />
               <Link to="/app/bookings/new" className="k-btn k-btn-accent k-btn-sm k-hide-mobile" style={{ display: "inline-flex" }}>
                 <Plus size={15} /> New booking
