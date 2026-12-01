@@ -124,3 +124,8 @@ export function formatDuration(value) {
   if (mins < 60) return `${mins} min`;
   return `${Math.floor(mins / 60)} h ${mins % 60} min`;
 }
+
+/** Biases address suggestions to the operator's country (set once signed in). */
+export function setMapsRegion(region) {
+  if (region && !import.meta.env.VITE_GOOGLE_MAPS_REGION) GOOGLE_MAPS_REGION = region;
+}
