@@ -6,6 +6,15 @@ import { loadCompany } from "../company.js";
 import { container, readItem } from "../cosmos.js";
 import { PLANS, TRIAL_DAYS, planById, planForMarket, subscriptionOf } from "../plans.js";
 import { marketOf } from "../markets.js";
+import {
+  GATEWAYS,
+  easypaisaForm,
+  jazzcashForm,
+  jazzcashVerify,
+  methodsFor,
+  paypalCapture,
+  paypalCreateOrder,
+} from "../gateways.js";
 
 /**
  * Subscriptions. Uses Stripe Checkout + Billing Portal when STRIPE_SECRET_KEY
@@ -16,6 +25,7 @@ import { marketOf } from "../markets.js";
 const stripeKey = () => process.env.STRIPE_SECRET_KEY || "";
 export const billingMode = () => (stripeKey() ? (stripeKey().startsWith("sk_live") ? "live" : "test") : "demo");
 const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/$/, "");
+const apiUrl = (req) => (process.env.API_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
 /** Minimal Stripe REST client (form-encoded, nested keys as a[b][c]). */
 async function stripe(method, path, params) {
@@ -61,13 +71,19 @@ export const router = Router();
 
 /** GET /api/plans?country=GB — public price list for a market. */
 export const plansRouter = Router();
-plansRouter.get("/", (req, res) => {
-  const country = req.query.country || "GB";
-  res.json({
-    country: marketOf(country).code,
-    trialDays: TRIAL_DAYS,
-    plans: PLANS.map((p) => planForMarket(p, country)),
-  });
+plansRouter.get("/", async (req, res, next) => {
+  try {
+    const country = marketOf(req.query.country || "GB").code;
+    res.json({
+      country,
+      currency: marketOf(country).currency,
+      trialDays: TRIAL_DAYS,
+      plans: PLANS.map((p) => planForMarket(p, country)),
+      paymentMethods: await methodsFor(country),
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.use(requireOperator);
@@ -83,6 +99,8 @@ router.get("/", async (req, res, next) => {
       plan: planForMarket(planById(sub.plan), company.country),
       plans: PLANS.map((p) => planForMarket(p, company.country)),
       trialDays: TRIAL_DAYS,
+      paymentMethods: await methodsFor(company.country),
+      payments: await recentPayments(company.id),
       canManage: req.auth.role === "owner",
     });
   } catch (err) {
@@ -90,26 +108,117 @@ router.get("/", async (req, res, next) => {
   }
 });
 
-/** POST /api/billing/checkout — body { plan }. Owner only. Returns { url } or the activated subscription. */
+/** Payment attempts are kept in the shared records container (type "payment"). */
+async function recentPayments(companyId) {
+  const { resources } = await container("payments")
+    .items.query({
+      query:
+        "SELECT TOP 10 c.id, c.method, c.plan, c.amount, c.currency, c.tax, c.total, c.status, c.mode, c.createdAt, c.paidAt FROM c WHERE c.companyId = @c ORDER BY c.createdAt DESC",
+      parameters: [{ name: "@c", value: companyId }],
+    })
+    .fetchAll();
+  return resources;
+}
+
+async function findPayment(txnRef) {
+  const { resources } = await container("payments")
+    .items.query({ query: "SELECT * FROM c WHERE c.id = @id", parameters: [{ name: "@id", value: String(txnRef || "") }] })
+    .fetchAll();
+  return resources[0] || null;
+}
+
+/** Marks a payment paid and activates the plan it was for (idempotent). */
+async function settlePayment(payment, extra = {}) {
+  if (payment.status === "paid") return payment;
+  const paid = { ...payment, ...extra, status: "paid", paidAt: new Date().toISOString() };
+  await container("payments").items.upsert(paid);
+  await saveSubscription(payment.companyId, {
+    plan: payment.plan,
+    status: "active",
+    provider: payment.method,
+    trialEndsAt: null,
+    currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    lastPaymentId: payment.id,
+  });
+  return paid;
+}
+
+async function failPayment(payment, reason) {
+  if (payment.status === "paid") return payment;
+  const failed = { ...payment, status: "failed", failure: String(reason || "").slice(0, 200), failedAt: new Date().toISOString() };
+  await container("payments").items.upsert(failed);
+  return failed;
+}
+
+/**
+ * POST /api/billing/checkout — body { plan, method }. Owner only.
+ * The company's currency is fixed by its country, so the price is too. Returns
+ * one of: { url } to redirect to, { form } to auto-post to a hosted checkout,
+ * or { demo, paymentId } for the simulated payment page when the gateway has
+ * no credentials.
+ */
 router.post("/checkout", requireRole("owner"), async (req, res, next) => {
   try {
     const company = await loadCompany(req);
     const plan = planById(req.body?.plan);
     if (plan.contactSales) return res.status(400).json({ error: "Enterprise plans are set up by our sales team" });
     const priced = planForMarket(plan, company.country);
+    const methods = await methodsFor(company.country);
+    if (!methods.length) {
+      return res.status(503).json({ error: "No payment method is available for your country yet. Contact FleetLine support." });
+    }
+    const methodId = req.body?.method || methods[0].id;
+    if (!methods.some((m) => m.id === methodId)) {
+      return res.status(400).json({ error: "That payment method is not available for your country" });
+    }
+    const gateway = GATEWAYS[methodId];
+    const mode = gateway.mode();
+    const market = marketOf(company.country);
+    const taxRate = market.tax.rate || 0;
+    const tax = Math.round(priced.amount * taxRate) / 100;
+    const total = Math.round((priced.amount + tax) * 100) / 100;
+    const payment = {
+      id: `PAY-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      companyId: company.id,
+      method: methodId,
+      mode,
+      plan: plan.id,
+      amount: priced.amount,
+      currency: priced.currency,
+      tax: { name: market.tax.name, rate: taxRate, amount: tax },
+      total,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    await container("payments").items.create(payment);
+    await audit(req, "billing.checkout", { plan: plan.id, method: methodId, mode, paymentId: payment.id });
 
-    if (billingMode() === "demo") {
-      const saved = await saveSubscription(company.id, {
-        plan: plan.id,
-        status: "active",
-        provider: "demo",
-        currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-        trialEndsAt: null,
+    const description = `FleetLine ${plan.name} (monthly)`;
+    if (mode === "demo") {
+      return res.json({ demo: true, paymentId: payment.id, method: methodId, total, currency: priced.currency, tax: payment.tax });
+    }
+    if (methodId === "jazzcash") {
+      return res.json({
+        form: jazzcashForm({ txnRef: payment.id, amount: total, description, returnUrl: `${apiUrl(req)}/api/billing/return/jazzcash` }),
       });
-      await audit(req, "billing.subscribe", { plan: plan.id, mode: "demo" });
-      return res.json({ activated: true, subscription: subscriptionOf(saved) });
+    }
+    if (methodId === "easypaisa") {
+      return res.json({ form: easypaisaForm({ txnRef: payment.id, amount: total, returnUrl: `${apiUrl(req)}/api/billing/return/easypaisa` }) });
+    }
+    if (methodId === "paypal") {
+      const order = await paypalCreateOrder({
+        txnRef: payment.id,
+        amount: total,
+        currency: priced.currency,
+        description,
+        returnUrl: `${apiUrl(req)}/api/billing/return/paypal`,
+        cancelUrl: `${appUrl()}/app/billing?checkout=cancelled`,
+      });
+      await container("payments").items.upsert({ ...payment, providerRef: order.orderId });
+      return res.json({ url: order.url });
     }
 
+    // Stripe Checkout (subscription; Stripe adds tax itself when STRIPE_TAX=on).
     const session = await stripe("POST", "/checkout/sessions", {
       mode: "subscription",
       client_reference_id: company.id,
@@ -124,20 +233,34 @@ router.post("/checkout", requireRole("owner"), async (req, res, next) => {
             currency: priced.currency.toLowerCase(),
             unit_amount: Math.round(priced.amount * 100),
             recurring: { interval: "month" },
-            product_data: { name: `FleetLine ${plan.name}` },
+            product_data: { name: description },
             tax_behavior: "exclusive",
           },
         },
       },
-      subscription_data: { metadata: { companyId: company.id, plan: plan.id } },
-      metadata: { companyId: company.id, plan: plan.id },
+      subscription_data: { metadata: { companyId: company.id, plan: plan.id, paymentId: payment.id } },
+      metadata: { companyId: company.id, plan: plan.id, paymentId: payment.id },
       automatic_tax: process.env.STRIPE_TAX === "on" ? { enabled: "true" } : undefined,
       tax_id_collection: process.env.STRIPE_TAX === "on" ? { enabled: "true" } : undefined,
       billing_address_collection: "required",
       allow_promotion_codes: "true",
     });
-    await audit(req, "billing.checkout", { plan: plan.id });
     res.json({ url: session.url });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /api/billing/demo/:paymentId — body { outcome: "paid" | "failed" }. Simulated gateway page. */
+router.post("/demo/:paymentId", requireRole("owner"), async (req, res, next) => {
+  try {
+    const payment = await findPayment(req.params.paymentId);
+    if (!payment || payment.companyId !== req.auth.companyId) return res.status(404).json({ error: "Payment not found" });
+    if (payment.mode !== "demo") return res.status(400).json({ error: "This payment goes through the real gateway" });
+    const done = req.body?.outcome === "failed" ? await failPayment(payment, "Declined on the demo page") : await settlePayment(payment);
+    await audit(req, `billing.demo-${done.status}`, { paymentId: payment.id, method: payment.method });
+    const company = await readItem("companies", payment.companyId, payment.companyId);
+    res.json({ payment: { id: done.id, status: done.status }, subscription: subscriptionOf(company) });
   } catch (err) {
     next(err);
   }
@@ -231,4 +354,90 @@ export const webhook = [
   },
 ];
 
+/** Gateway return URLs. Mounted without sign-in: the gateway sends the shopper back here. */
+export const returnRouter = Router();
+returnRouter.use(express.urlencoded({ extended: false }));
+const back = (res, status) => res.redirect(303, `${appUrl()}/app/billing?checkout=${status}`);
+
+returnRouter.post("/jazzcash", async (req, res) => {
+  try {
+    const result = jazzcashVerify(req.body);
+    const payment = result.authentic ? await findPayment(result.txnRef) : null;
+    if (!payment) return back(res, "failed");
+    if (result.ok) {
+      await settlePayment(payment, { providerRef: req.body.pp_RetreivalReferenceNo || null });
+      return back(res, "success");
+    }
+    await failPayment(payment, `JazzCash ${result.code}: ${req.body.pp_ResponseMessage || ""}`);
+    back(res, "failed");
+  } catch (err) {
+    console.error("jazzcash return:", err.message);
+    back(res, "failed");
+  }
+});
+
+/**
+ * Easypaisa redirects back with orderRefNumber and status. The redirect alone
+ * is not proof of payment, so the payment is marked "processing" and only the
+ * Instant Payment Notification (IPN), confirmed against the status API, settles it.
+ */
+returnRouter.all("/easypaisa", async (req, res) => {
+  try {
+    const ref = req.body?.orderRefNumber || req.query.orderRefNumber;
+    const payment = await findPayment(ref);
+    if (!payment) return back(res, "failed");
+    const status = String(req.body?.status || req.query.status || "").toLowerCase();
+    if (status && status !== "0000" && status !== "success") {
+      await failPayment(payment, `Easypaisa ${status}`);
+      return back(res, "failed");
+    }
+    if (payment.status === "pending") await container("payments").items.upsert({ ...payment, status: "processing" });
+    back(res, "processing");
+  } catch (err) {
+    console.error("easypaisa return:", err.message);
+    back(res, "failed");
+  }
+});
+
+returnRouter.all("/easypaisa/ipn", async (req, res) => {
+  try {
+    const ref = req.body?.orderRefNumber || req.query.orderRefNumber || req.query.order_ref;
+    const payment = await findPayment(ref);
+    if (!payment) return res.status(404).json({ error: "Unknown order" });
+    const statusUrl = process.env.EASYPAISA_STATUS_URL;
+    if (!statusUrl) return res.status(202).json({ received: true, settled: false, reason: "EASYPAISA_STATUS_URL not set" });
+    const r = await fetch(
+      `${statusUrl}?orderRefNumber=${encodeURIComponent(payment.id)}&storeId=${encodeURIComponent(process.env.EASYPAISA_STORE_ID || "")}`,
+      { signal: AbortSignal.timeout(15_000) },
+    );
+    const data = await r.json().catch(() => ({}));
+    if (/PAID|SUCCESS/i.test(data.transactionStatus || data.status || "")) {
+      await settlePayment(payment, { providerRef: data.transactionId || null });
+      return res.json({ received: true, settled: true });
+    }
+    res.json({ received: true, settled: false });
+  } catch (err) {
+    console.error("easypaisa ipn:", err.message);
+    res.status(500).json({ error: "IPN handling failed" });
+  }
+});
+
+returnRouter.get("/paypal", async (req, res) => {
+  try {
+    const capture = await paypalCapture(req.query.token);
+    const payment = capture.txnRef ? await findPayment(capture.txnRef) : null;
+    if (!payment) return back(res, "failed");
+    if (capture.ok) {
+      await settlePayment(payment, { providerRef: req.query.token });
+      return back(res, "success");
+    }
+    await failPayment(payment, "PayPal capture was not completed");
+    back(res, "failed");
+  } catch (err) {
+    console.error("paypal return:", err.message);
+    back(res, "failed");
+  }
+});
+
 export default router;
+

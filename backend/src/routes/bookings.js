@@ -133,7 +133,7 @@ router.get("/estimate", async (req, res, next) => {
       extras: String(req.query.extras || "").split(",").filter(Boolean),
     });
     const base = await toBase(quote.total, quote.currency);
-    res.json({ quote, fare: await present(base, req.query.currency || quote.currency) });
+    res.json({ quote, fare: await present(base, quote.currency) });
   } catch (err) {
     next(err);
   }
@@ -147,7 +147,7 @@ router.get("/", async (req, res, next) => {
     const { companyId } = req.auth;
     const company = await loadCompany(req);
     const { timezone } = tariffOf(company);
-    const { currency, status, range = "all", driver, q, accountId, from, to, limit } = req.query;
+    const { status, range = "all", driver, q, accountId, from, to, limit } = req.query;
 
     let sql = "SELECT * FROM c WHERE c.companyId = @companyId";
     const parameters = [{ name: "@companyId", value: companyId }];
@@ -192,7 +192,7 @@ router.get("/", async (req, res, next) => {
     if (limit) sql = sql.replace("SELECT *", `SELECT TOP ${Math.min(1000, Number(limit) || 100)} *`);
 
     const rows = await query("bookings", { query: sql, parameters });
-    res.json(await presentBookings(rows.map(clean), currency));
+    res.json(await presentBookings(rows.map(clean)));
   } catch (err) {
     next(err);
   }
@@ -239,7 +239,7 @@ router.get("/:id", async (req, res, next) => {
   try {
     const b = await readItem("bookings", req.params.id, req.auth.companyId);
     if (!b) return res.status(404).json({ error: "Booking not found" });
-    res.json(await presentBooking(clean(b), req.query.currency));
+    res.json(await presentBooking(clean(b)));
   } catch (err) {
     next(err);
   }
@@ -398,7 +398,7 @@ router.post("/", async (req, res, next) => {
   try {
     const company = await loadCompany(req);
     const booking = await createBooking(req, company, req.body, { source: req.body?.source === "phone" ? "phone" : "dispatcher" });
-    res.status(201).json(await presentBooking(clean(booking), req.query.currency));
+    res.status(201).json(await presentBooking(clean(booking)));
   } catch (err) {
     next(err);
   }
@@ -440,7 +440,7 @@ router.patch("/:id", async (req, res, next) => {
       updatedAt: new Date().toISOString(),
     });
     await audit(req, "booking.edit", { bookingId: b.id, fields: Object.keys(patch) });
-    res.json(await presentBooking(clean(resource), req.query.currency));
+    res.json(await presentBooking(clean(resource)));
   } catch (err) {
     next(err);
   }
@@ -488,7 +488,7 @@ router.patch("/:id/assign", async (req, res, next) => {
     await setDriverStatus(company.id, driver.id, "on-trip", () => ({ currentBookingId: booking.id }));
     await notifyPassenger("assigned", resource, company);
     await audit(req, "booking.assign", { bookingId: booking.id, driverId: driver.id });
-    res.json(await presentBooking(clean(resource), req.query.currency));
+    res.json(await presentBooking(clean(resource)));
   } catch (err) {
     next(err);
   }
@@ -562,7 +562,7 @@ router.patch("/:id/status", async (req, res, next) => {
       return res.status(409).json({ error: `This booking is already ${booking.status}` });
     }
     const saved = await changeStatus(req, company, booking, status, { reason });
-    res.json(await presentBooking(clean(saved), req.query.currency));
+    res.json(await presentBooking(clean(saved)));
   } catch (err) {
     next(err);
   }

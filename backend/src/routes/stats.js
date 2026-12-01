@@ -34,7 +34,7 @@ router.get("/overview", async (req, res, next) => {
     const { companyId } = req.auth;
     const company = await loadCompany(req);
     const { timezone, currency: companyCurrency } = tariffOf(company);
-    const currency = req.query.currency || companyCurrency;
+    const currency = companyCurrency;
     const since = startOfLocalDay(timezone);
     const parameters = [{ name: "@companyId", value: companyId }];
 
@@ -93,7 +93,7 @@ router.get("/reports", async (req, res, next) => {
     const company = await loadCompany(req);
     const { timezone, currency: companyCurrency } = tariffOf(company);
     const { status, range = "all", driver, q, from, to, accountId } = req.query;
-    const currency = req.query.currency || companyCurrency;
+    const currency = companyCurrency;
 
     let sql = "SELECT * FROM c WHERE c.companyId = @companyId";
     const parameters = [{ name: "@companyId", value: companyId }];

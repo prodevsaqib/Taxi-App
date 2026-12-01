@@ -2,6 +2,7 @@ import { Router } from "express";
 import { audit, auditLog } from "../audit.js";
 import { requirePlatformAdmin } from "../auth.js";
 import { container, query, readItem } from "../cosmos.js";
+import { GATEWAYS, adminGatewayList, gatewaySettings, saveGatewaySettings } from "../gateways.js";
 import { MARKETS } from "../markets.js";
 import { PLANS, planById, subscriptionOf } from "../plans.js";
 import { publicCompany, publicUser } from "../present.js";
@@ -135,6 +136,60 @@ router.patch("/companies/:id", async (req, res, next) => {
     const { resource } = await container("companies").items.upsert({ ...company, ...patch, updatedAt: new Date().toISOString() });
     await audit(req, "admin.company-update", { companyId: company.id, ...b });
     res.json({ company: publicCompany(resource), subscription: subscriptionOf(resource) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** GET /api/admin/gateways — every payment gateway, whether it is added/enabled, its mode and env status. */
+router.get("/gateways", async (_req, res, next) => {
+  try {
+    res.json(await adminGatewayList());
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** PATCH /api/admin/gateways/:id — body { added, enabled, label }. */
+router.patch("/gateways/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    if (!GATEWAYS[id]) return res.status(404).json({ error: "Unknown payment gateway" });
+    const current = await gatewaySettings({ force: true });
+    const g = { ...current[id] };
+    const b = req.body || {};
+    if (b.added !== undefined) g.added = Boolean(b.added);
+    if (b.enabled !== undefined) g.enabled = Boolean(b.enabled);
+    if (!g.added) g.enabled = false;
+    if (b.label !== undefined) g.label = String(b.label || "").slice(0, 40);
+    g.updatedAt = new Date().toISOString();
+    await saveGatewaySettings({ ...current, [id]: g });
+    await audit(req, "admin.gateway-update", { gateway: id, added: g.added, enabled: g.enabled });
+    res.json((await adminGatewayList()).find((x) => x.id === id));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/admin/companies/:id — body { confirm: "<company id>" }.
+ * Permanently removes a tenant and everything in its partitions.
+ */
+router.delete("/companies/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    if (req.body?.confirm !== id) return res.status(400).json({ error: "Type the company id to confirm deletion" });
+    const company = await readItem("companies", id, id);
+    if (!company) return res.status(404).json({ error: "Company not found" });
+    const removed = {};
+    for (const name of ["bookings", "drivers", "users", "records"]) {
+      const rows = await query(name, { query: "SELECT c.id FROM c WHERE c.companyId = @c", parameters: [{ name: "@c", value: id }] });
+      for (const r of rows) await container(name).item(r.id, id).delete();
+      removed[name] = rows.length;
+    }
+    await container("companies").item(id, id).delete();
+    await audit(req, "admin.company-delete", { deletedCompanyId: id, removed });
+    res.json({ deleted: id, removed });
   } catch (err) {
     next(err);
   }

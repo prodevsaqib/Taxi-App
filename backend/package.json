@@ -12,7 +12,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "e2e": "node scripts/e2e.mjs"
   },
   "license": "ISC",
   "dependencies": {

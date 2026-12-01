@@ -74,3 +74,25 @@ test("plans are priced in local currency", () => {
   assert.equal(planForMarket(growth, "GB").formatted, "£149");
   assert.equal(planForMarket(growth, "US").currency, "USD");
 });
+
+test("JazzCash secure hash signs sorted pp_ fields and rejects tampering", async () => {
+  const { jazzcashHash, jazzcashVerify } = await import("../src/gateways.js");
+  process.env.JAZZCASH_INTEGRITY_SALT = "dummysalt";
+  const body = { pp_Amount: "999900", pp_ResponseCode: "000", pp_TxnRefNo: "PAY-1", pp_TxnCurrency: "PKR", pp_Empty: "" };
+  body.pp_SecureHash = jazzcashHash(body);
+  assert.equal(jazzcashVerify(body).ok, true);
+  assert.equal(jazzcashVerify({ ...body, pp_Amount: "1" }).ok, false);
+  assert.equal(jazzcashVerify({ ...body, pp_ResponseCode: "124", pp_SecureHash: jazzcashHash({ ...body, pp_ResponseCode: "124" }) }).ok, false);
+  delete process.env.JAZZCASH_INTEGRITY_SALT;
+});
+
+test("gateways run in demo mode without credentials and serve the right markets", async () => {
+  const { GATEWAYS, countryFromRequest } = await import("../src/gateways.js");
+  for (const g of Object.values(GATEWAYS)) assert.equal(g.mode(), "demo");
+  assert.deepEqual(GATEWAYS.jazzcash.countries, ["PK"]);
+  assert.deepEqual(GATEWAYS.stripe.countries, ["GB", "US"]);
+  const req = (headers, query = {}) => ({ get: (h) => headers[h.toLowerCase()], query });
+  assert.equal(countryFromRequest(req({}, { tz: "Asia/Karachi" })).country, "PK");
+  assert.equal(countryFromRequest(req({ "cf-ipcountry": "GB" }, { tz: "Asia/Karachi" })).country, "GB");
+  assert.equal(countryFromRequest(req({}, { tz: "Europe/Paris" })), null);
+});

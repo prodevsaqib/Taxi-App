@@ -9,7 +9,9 @@ import { requireUsableSubscription } from "./plans.js";
 import accountRoutes from "./routes/accounts.js";
 import adminRoutes from "./routes/admin.js";
 import authRoutes, { companyDefaults } from "./routes/auth.js";
-import billingRoutes, { billingMode, plansRouter, trialSubscription, webhook } from "./routes/billing.js";
+import billingRoutes, { billingMode, plansRouter, returnRouter, trialSubscription, webhook } from "./routes/billing.js";
+import { countryFromRequest, methodsFor } from "./gateways.js";
+import { marketOf } from "./markets.js";
 import bookingRoutes, { releaseScheduled } from "./routes/bookings.js";
 import currencyRoutes from "./routes/currencies.js";
 import driverPortalRoutes from "./routes/driver.js";
@@ -44,6 +46,8 @@ app.use((_req, res, next) => {
 
 // Stripe needs the raw body to verify its signature, so mount before express.json().
 app.post("/api/billing/webhook", ...webhook);
+// Payment gateways post the shopper back form-encoded, without a FleetLine token.
+app.use("/api/billing/return", returnRouter);
 app.use(express.json({ limit: "200kb" }));
 
 app.get("/", (_req, res) => res.json({ name: "FleetLine API", health: "/api/health" }));
@@ -55,6 +59,32 @@ app.get("/api/config", (_req, res) => {
     billingMode: billingMode(),
     integrations: { sms: smsConfigured(), flights: flightsConfigured() },
   });
+});
+
+/**
+ * GET /api/geo?tz=Asia/Karachi — the visitor's market, its currency and the
+ * payment methods the super admin has enabled there. Pricing pages use this so
+ * Pakistan sees PKR with JazzCash/Easypaisa and the UK/US see GBP/USD with
+ * Stripe/PayPal. ?country= overrides (for testing and the country switcher on
+ * the pricing page).
+ */
+app.get("/api/geo", async (req, res, next) => {
+  try {
+    const forced = ["GB", "US", "PK"].includes(String(req.query.country || "").toUpperCase());
+    const guess = forced ? { country: String(req.query.country).toUpperCase(), source: "chosen" } : countryFromRequest(req);
+    const market = marketOf(guess?.country || "GB");
+    res.json({
+      country: market.code,
+      detected: Boolean(guess),
+      source: guess?.source || "default",
+      currency: market.currency,
+      locale: market.locale,
+      dialCode: market.dialCode,
+      paymentMethods: await methodsFor(market.code),
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.get("/api/health", async (_req, res) => {

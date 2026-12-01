@@ -2,7 +2,6 @@ import { Router } from "express";
 import { issueToken, requireOperator } from "../auth.js";
 import { config } from "../config.js";
 import { container, query, readItem, upsert } from "../cosmos.js";
-import { getCurrency } from "../currency.js";
 import { hashPassword, verifyPassword } from "../password.js";
 import { validatePhone } from "../phone.js";
 import { publicCompany, publicUser } from "../present.js";
@@ -77,7 +76,7 @@ router.post(
   loginLimiter({ perIp: 10, handleOf: (b) => normEmail(b.email) }),
   async (req, res, next) => {
     try {
-      const { company, email, phone, password, plan, displayCurrency, name, country } = req.body || {};
+      const { company, email, phone, password, plan, name, country } = req.body || {};
       if (!company || !email || !password) {
         return res.status(400).json({ error: "Company name, email and password are required" });
       }
@@ -87,13 +86,15 @@ router.post(
       if (String(password).length < 8) {
         return res.status(400).json({ error: "Use a password of at least 8 characters" });
       }
+      if (!["GB", "US", "PK"].includes(String(country || "").toUpperCase())) {
+        return res.status(400).json({ error: "Choose the country your company operates in" });
+      }
       const phoneCheck = validatePhone(phone, { required: false, country });
       if (!phoneCheck.ok) return res.status(400).json({ error: phoneCheck.error });
 
       if ((await findUserByEmail(email)) || (await findLegacyCompany(email))) {
         return res.status(409).json({ error: "An account with that email already exists" });
       }
-      const currency = (await getCurrency(displayCurrency)) || (await getCurrency(config.baseCurrency));
 
       let id = slugify(company);
       if (await readItem("companies", id, id)) id = `${id}-${Date.now().toString(36)}`;
@@ -104,9 +105,8 @@ router.post(
         name: company,
         email: normEmail(email),
         phone: phoneCheck.digits ? phone : null,
-        country: country || null,
+        country: String(country).toUpperCase(),
         plan: plan || "growth",
-        displayCurrency: currency.code,
         baseCurrency: config.baseCurrency,
         createdAt: now,
       };
@@ -191,11 +191,9 @@ router.patch(["/company", "/company/:id"], requireOperator, async (req, res, nex
     if (!existing) return res.status(404).json({ error: "Company not found" });
 
     const patch = {};
-    // Any staff member may switch the dashboard's display currency.
-    if (req.body?.displayCurrency) {
-      const cur = await getCurrency(req.body.displayCurrency);
-      if (!cur) return res.status(400).json({ error: "Unknown currency" });
-      patch.displayCurrency = cur.code;
+    // Currency is fixed by the country chosen at signup and cannot be changed.
+    if (req.body?.displayCurrency || req.body?.currency || req.body?.country) {
+      return res.status(400).json({ error: "Your currency and country are set at signup and cannot be changed" });
     }
     const touched = OWNER_FIELDS.filter((k) => req.body?.[k] !== undefined);
     if (touched.length && !["owner", "admin"].includes(req.auth.role)) {

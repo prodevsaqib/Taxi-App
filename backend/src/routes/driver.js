@@ -146,7 +146,7 @@ router.get("/trips", async (req, res, next) => {
     });
     const bookings = await presentBookings(
       rows.map(({ _rid, _self, _etag, _attachments, _ts, ...b }) => b),
-      req.query.currency,
+      undefined,
     );
     const active = bookings.filter((b) => ["assigned", "arrived", "in-progress"].includes(b.status));
     res.json({
@@ -188,7 +188,7 @@ router.patch("/trips/:id", async (req, res, next) => {
     const saved = await changeStatus(req, req.company, booking, status, {
       reason: status === "waiting" ? reason || `Rejected by ${driver.name}` : reason,
     });
-    const [presented] = await presentBookings([saved], req.query.currency);
+    const [presented] = await presentBookings([saved]);
     res.json(presented);
   } catch (err) {
     next(err);
