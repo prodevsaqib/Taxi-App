@@ -279,7 +279,7 @@ export async function createBooking(req, company, body, { source = "dispatcher",
   const fail = (status, error) => Object.assign(new Error(error), { statusCode: status });
   if (!customer || !pickup || !dropoff) throw fail(400, "Passenger name, pick-up and destination are required");
 
-  const phoneCheck = validatePhone(phone, { required: source !== "dispatcher" ? true : false, country: company.country });
+  const phoneCheck = validatePhone(phone, { required: source === "web", country: company.country });
   if (!phoneCheck.ok) throw fail(400, phoneCheck.error);
 
   const t = tariffOf(company);
