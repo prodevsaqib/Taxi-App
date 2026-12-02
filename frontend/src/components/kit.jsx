@@ -125,8 +125,14 @@ export function Toggle({ checked, onChange, label, disabled }) {
 }
 
 export function Tabs({ tabs, value, onChange, className = "" }) {
+  const bar = useRef(null);
+  // On phones the tab bar scrolls sideways: keep the chosen tab in view.
+  useEffect(() => {
+    const el = bar.current?.querySelector('[aria-selected="true"]');
+    if (el) bar.current.scrollLeft = el.offsetLeft - bar.current.offsetLeft - (bar.current.clientWidth - el.offsetWidth) / 2;
+  }, [value]);
   return (
-    <div className={`k-tabs ${className}`} role="tablist">
+    <div ref={bar} className={`k-tabs ${className}`} role="tablist">
       {tabs.map((t) => (
         <button
           key={t.value}
