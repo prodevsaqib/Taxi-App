@@ -628,7 +628,7 @@ textarea.k-input {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-@media (max-width: 760px) {
+@media (max-width: 899px) {
   .k-table-cards thead {
     display: none;
   }
@@ -646,10 +646,21 @@ textarea.k-input {
   .k-table-cards td {
     border: none;
     padding: 3px 0;
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
+    column-gap: 12px;
+    justify-items: end;
+    align-content: start;
+    max-width: none !important;
     text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .k-table-cards td > * {
+    grid-column: 2;
+    max-width: 100%;
+  }
+  .k-table-cards td .k-ellipsis {
+    white-space: normal;
   }
   .k-table-cards td::before {
     content: attr(data-label);
@@ -657,8 +668,19 @@ textarea.k-input {
     font-size: 12px;
     font-weight: 500;
     text-align: left;
-    flex-shrink: 0;
+    justify-self: start;
+    grid-column: 1;
+    grid-row: 1 / span 8;
   }
+  .k-table-cards td:not([data-label]),
+  .k-table-cards td[data-label=""] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .k-table-cards td:not([data-label])::before,
   .k-table-cards td[data-label=""]::before {
     display: none;
   }
@@ -1885,8 +1907,8 @@ textarea.k-input {
 .k-pane > .k-map {
   flex: 1;
 }
-.k-public :where(a),
-.k-app :where(a) {
+/* Zero specificity, so buttons, menus and the logo keep their own colours. */
+:where(.k-public, .k-app) :where(a) {
   color: var(--k-brand);
 }
 
@@ -1989,4 +2011,105 @@ textarea.k-input {
 }
 .k-gw .k-dl dt {
   overflow-wrap: anywhere;
+}
+
+/* ---------- Phones and touch tablets ---------- */
+@media (max-width: 899px) {
+  /* 16px stops iOS zooming the page when a field gets focus. */
+  .k-app .k-input,
+  .k-public .k-input,
+  .k-app .input-wrap input.input,
+  .k-public .input-wrap input.input {
+    font-size: 16px;
+  }
+  /* Comfortable touch targets. */
+  .k-btn,
+  .k-input,
+  .k-tab,
+  .k-seg button,
+  .k-nav-item {
+    min-height: 44px;
+  }
+  .k-btn-sm,
+  .k-app .k-link,
+  .k-public .k-link,
+  .k-mobile-switch button,
+  .input-wrap input.input,
+  .k-app input[type="color"],
+  .k-check {
+    min-height: 40px;
+  }
+  .k-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .k-check input {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+}
+@media (max-width: 599px) {
+  .k-notice {
+    flex-wrap: wrap;
+  }
+  .k-notice-text {
+    flex: 1 1 calc(100% - 40px);
+  }
+  .k-filters > * {
+    flex: 1 1 140px;
+    width: 100% !important;
+    min-width: 0;
+  }
+  .k-filters > .k-row {
+    flex-basis: 100% !important;
+  }
+}
+@media (max-width: 379px) {
+  .k-site-nav-inner {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .k-site-cta {
+    gap: 2px;
+  }
+  .k-site-cta .k-btn {
+    padding: 7px 8px;
+  }
+}
+@media (max-width: 899px) {
+  .k-list-row {
+    position: relative;
+  }
+  .k-list-row > * {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+  }
+  .k-list-row > :first-child {
+    flex-basis: 100%;
+    padding-right: 52px;
+  }
+  .k-list-row > .k-icon-btn {
+    position: absolute;
+    top: 18px;
+    right: 0;
+    flex: none;
+  }
+  .k-list-row .k-input {
+    min-width: 0 !important;
+  }
+  .k-app .k-link,
+  .k-public .k-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .k-app .k-input {
+    min-height: 40px !important;
+  }
+}
+@media (max-width: 899px) {
+  .k-list-row > :has(input[type="time"]) {
+    flex-basis: 100%;
+  }
 }

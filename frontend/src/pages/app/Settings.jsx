@@ -21,7 +21,7 @@ function List({ items, onChange, columns, blank, addLabel }) {
   return (
     <div className="k-stack" style={{ gap: 8 }}>
       {items.map((item, i) => (
-        <div key={i} className="k-row-wrap" style={{ alignItems: "flex-end", paddingBottom: 8, borderBottom: "1px dashed var(--k-border)" }}>
+        <div key={i} className="k-row-wrap k-list-row" style={{ alignItems: "flex-end", paddingBottom: 8, borderBottom: "1px dashed var(--k-border)" }}>
           {columns.map((c) => (
             <Field key={c.key} label={c.label} className="k-grow" hint={c.hint}>
               {c.render ? (

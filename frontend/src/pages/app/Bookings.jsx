@@ -65,7 +65,7 @@ export default function Bookings() {
         }
       />
       <Card padded={false}>
-        <div className="k-card-body k-row-wrap" style={{ borderBottom: "1px solid var(--k-border)" }}>
+        <div className="k-card-body k-row-wrap k-filters" style={{ borderBottom: "1px solid var(--k-border)" }}>
           <div className="k-row" style={{ flex: "1 1 220px" }}>
             <Search size={16} className="k-muted" />
             <Input placeholder="Search passenger, ref, address, phone" value={q} onChange={(e) => setQ(e.target.value)} />

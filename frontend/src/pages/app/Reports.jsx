@@ -41,7 +41,7 @@ export default function Reports() {
           </Button>
         }
       />
-      <div className="k-row-wrap">
+      <div className="k-row-wrap k-filters">
         <Select
           value={range}
           onChange={(e) => setRange(e.target.value)}
