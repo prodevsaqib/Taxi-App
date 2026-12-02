@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { requirePlatformAdmin } from "../auth.js";
 import { config } from "../config.js";
 import { query } from "../cosmos.js";
 import { loadCurrencies, saveCurrency } from "../currency.js";
@@ -25,7 +26,7 @@ router.get("/", async (req, res, next) => {
  * PUT /api/currencies/:code — add a currency or update its rate.
  * Body: { name, symbol, decimals, rateToBase, active }
  */
-router.put("/:code", async (req, res, next) => {
+router.put("/:code", requirePlatformAdmin, async (req, res, next) => {
   try {
     const code = String(req.params.code).toUpperCase();
     const { name, symbol, decimals, rateToBase, active } = req.body || {};

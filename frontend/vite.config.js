@@ -10,7 +10,7 @@ export default defineConfig({
     // one origin and there is no CORS or hardcoded host in the client.
     proxy: {
       "/api": {
-        target: "http://localhost:4000",
+        target: process.env.API_PROXY || "http://localhost:4000",
         changeOrigin: true,
       },
     },

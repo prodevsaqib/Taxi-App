@@ -1,40 +1,70 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { api, getToken, setToken, UNAUTHORIZED_EVENT } from "../lib/api";
 
 const AuthContext = createContext(null);
 const STORAGE_KEY = "fleetline.company";
+const USER_KEY = "fleetline.user";
 
-function read() {
+function read(key) {
+  // A cached profile without a token is a pre-token session: treat as signed out.
+  if (!getToken("operator")) return null;
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
+    return JSON.parse(localStorage.getItem(key)) || null;
   } catch {
     return null;
   }
 }
 
 export function AuthProvider({ children }) {
-  const [company, setCompany] = useState(read);
+  const [company, setCompany] = useState(() => read(STORAGE_KEY));
+  const [user, setUser] = useState(() => read(USER_KEY));
 
   const persist = useCallback((next) => {
-    setCompany(next);
-    if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    else localStorage.removeItem(STORAGE_KEY);
+    if (next?.token !== undefined) setToken("operator", next.token);
+    if (next?.company !== undefined) {
+      setCompany(next.company);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next.company));
+    }
+    if (next?.user !== undefined) {
+      setUser(next.user);
+      localStorage.setItem(USER_KEY, JSON.stringify(next.user));
+    }
+    if (next === null) {
+      setToken("operator", null);
+      setCompany(null);
+      setUser(null);
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(USER_KEY);
+    }
   }, []);
+
+  // The API rejected our token (expired, user disabled): sign out.
+  useEffect(() => {
+    const onUnauthorized = (e) => e.detail === "operator" && persist(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [persist]);
+
+  // Refresh the cached profile once per load so plan/role changes show up.
+  useEffect(() => {
+    if (!getToken("operator")) return;
+    api.me().then(persist).catch(() => {});
+  }, [persist]);
 
   const login = useCallback(
     async (email, password) => {
-      const { company: c } = await api.login({ email, password });
-      persist(c);
-      return c;
+      const res = await api.login({ email, password });
+      persist(res);
+      return res.company;
     },
     [persist],
   );
 
   const signup = useCallback(
     async (payload) => {
-      const { company: c } = await api.signup(payload);
-      persist(c);
-      return c;
+      const res = await api.signup(payload);
+      persist(res);
+      return res.company;
     },
     [persist],
   );
@@ -45,16 +75,29 @@ export function AuthProvider({ children }) {
   const updateCompany = useCallback(
     async (patch) => {
       if (!company) return null;
-      const { company: c } = await api.updateCompany(company.id, patch);
-      persist(c);
-      return c;
+      const res = await api.updateCompany(patch);
+      persist(res);
+      return res.company;
     },
     [company, persist],
   );
 
+  /** Lets other pages (billing, settings) push a fresh company record. */
+  const setCompanyRecord = useCallback((c) => persist({ company: c }), [persist]);
+
   const value = useMemo(
-    () => ({ company, companyId: company?.id ?? null, login, signup, logout, updateCompany }),
-    [company, login, signup, logout, updateCompany],
+    () => ({
+      company,
+      user,
+      role: user?.role ?? null,
+      companyId: company?.id ?? null,
+      login,
+      signup,
+      logout,
+      updateCompany,
+      setCompanyRecord,
+    }),
+    [company, user, login, signup, logout, updateCompany, setCompanyRecord],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

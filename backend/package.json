@@ -11,13 +11,16 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "test": "node --test",
+    "e2e": "node scripts/e2e.mjs"
   },
   "license": "ISC",
   "dependencies": {
     "@azure/cosmos": "^4.9.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "libphonenumber-js": "^1.13.17"
   }
 }
