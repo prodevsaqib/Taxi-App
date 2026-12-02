@@ -84,6 +84,9 @@ test("JazzCash secure hash signs sorted pp_ fields and rejects tampering", async
   assert.equal(jazzcashVerify({ ...body, pp_Amount: "1" }).ok, false);
   assert.equal(jazzcashVerify({ ...body, pp_ResponseCode: "124", pp_SecureHash: jazzcashHash({ ...body, pp_ResponseCode: "124" }) }).ok, false);
   delete process.env.JAZZCASH_INTEGRITY_SALT;
+  const forged = { pp_TxnRefNo: "PAY-1", pp_ResponseCode: "000" };
+  forged.pp_SecureHash = jazzcashHash(forged, "");
+  assert.equal(jazzcashVerify(forged).authentic, false);
 });
 
 test("gateways run in demo mode without credentials and serve the right markets", async () => {

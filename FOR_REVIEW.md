@@ -4,7 +4,7 @@ Everything below works today in test/demo mode. These are the steps that need yo
 
 ## Needs your go-ahead
 1. **Force-push the rewritten history.** `main`, `saas/uk-platform` and `kerbside-mobile` have been rewritten locally so every commit is credited only to prodevsaqib, with no Claude credit lines. Reply "force push" in the thread to publish it.
-2. **Go live with the SaaS build.** All new work is on branch `saas/uk-platform-clean` (and `saas/uk-platform` after the force-push). Production deploys from `main`, so merging this into `main` puts it live. Set the settings in the next section first.
+2. **Live since 2 December 2026** from `main`. Add the Azure settings below.
 
 ## Azure Web App settings to add (backend `taxi-app-9e8db886`)
 | Setting | Why | Example |
@@ -23,7 +23,9 @@ Everything below works today in test/demo mode. These are the steps that need yo
 | JazzCash (PK) | `JAZZCASH_MERCHANT_ID`, `JAZZCASH_PASSWORD`, `JAZZCASH_INTEGRITY_SALT`, `JAZZCASH_ENV=sandbox` | JazzCash merchant portal (sandbox.jazzcash.com.pk). Return URL: `<API_URL>/api/billing/return/jazzcash` |
 | Easypaisa (PK) | `EASYPAISA_STORE_ID`, `EASYPAISA_HASH_KEY`, `EASYPAISA_ENV=sandbox`, `EASYPAISA_STATUS_URL` | Easypaisa merchant onboarding. Postback URL: `<API_URL>/api/billing/return/easypaisa`, IPN URL: `<API_URL>/api/billing/return/easypaisa/ipn` |
 
-The JazzCash and Easypaisa request formats follow their published hosted-checkout specs; check them against the merchant documents you receive and run one sandbox payment each before going live.
+The JazzCash and Easypaisa request formats were written without merchant documents and have never been run against a sandbox. Check them and run one sandbox payment each before taking real money.
+
+**Until a gateway has keys, its demo checkout lets any company owner switch on a paid plan for free.** Disable a gateway in `/admin` to close that.
 
 ## Super admin
 - Open `/admin`, enter the `ADMIN_KEY`, and use the **Payment gateways** tab to add, enable or disable JazzCash, Easypaisa, Stripe and PayPal. Changes take effect for visitors within 30 seconds.

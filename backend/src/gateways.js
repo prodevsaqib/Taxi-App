@@ -185,9 +185,10 @@ export function jazzcashForm({ txnRef, amount, description, returnUrl }) {
 
 /** True when JazzCash's posted response is authentic and successful. */
 export function jazzcashVerify(body) {
-  if (!body?.pp_SecureHash) return { ok: false, reason: "missing hash" };
+  // Without our salt anyone could compute a matching hash, so nothing is authentic.
+  if (!body?.pp_SecureHash || !process.env.JAZZCASH_INTEGRITY_SALT) return { ok: false, authentic: false };
   const authentic = jazzcashHash(body) === String(body.pp_SecureHash).toUpperCase();
-  return { ok: authentic && body.pp_ResponseCode === "000", authentic, code: body.pp_ResponseCode, txnRef: body.pp_TxnRefNo };
+  return { ok: authentic && body.pp_ResponseCode === "000", authentic, code: body.pp_ResponseCode, txnRef: body.pp_TxnRefNo, amount: Number(body.pp_Amount) };
 }
 
 /* ------------------------------------------------------------------------ */

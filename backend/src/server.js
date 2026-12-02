@@ -3,7 +3,7 @@ import express from "express";
 import { authStatus, requireOperator, requirePlatformAdmin } from "./auth.js";
 import { applyMarketDefaults, loadCompany } from "./company.js";
 import { config } from "./config.js";
-import { describeConnection, initCosmos, initState, query } from "./cosmos.js";
+import { container, describeConnection, initCosmos, initState, query } from "./cosmos.js";
 import { smsConfigured } from "./notify.js";
 import { requireUsableSubscription } from "./plans.js";
 import accountRoutes from "./routes/accounts.js";
@@ -180,6 +180,7 @@ function startCosmos() {
         await seed({ log: (l) => console.log(l) });
         initState.stage = "ready";
       }
+      await backfillCompanyCountries();
       startBackgroundJobs();
     })
     .catch((err) => {
@@ -197,6 +198,22 @@ function startCosmos() {
       starting = null;
     });
   return starting;
+}
+
+/**
+ * Companies that signed up before countries existed get one from the currency
+ * they were using, so a Pakistani operator is not treated as a UK one.
+ * Only adds missing fields.
+ */
+async function backfillCompanyCountries() {
+  const legacy = await query("companies", {
+    query: "SELECT * FROM c WHERE NOT IS_DEFINED(c.country) OR IS_NULL(c.country)",
+  });
+  for (const c of legacy) {
+    const country = { GBP: "GB", USD: "US" }[c.displayCurrency] || "PK";
+    await container("companies").items.upsert(applyMarketDefaults({ ...c, country }));
+  }
+  if (legacy.length) console.log(`Set a country on ${legacy.length} existing compan${legacy.length === 1 ? "y" : "ies"}`);
 }
 
 let jobsStarted = false;

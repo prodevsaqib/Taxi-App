@@ -363,8 +363,8 @@ returnRouter.post("/jazzcash", async (req, res) => {
   try {
     const result = jazzcashVerify(req.body);
     const payment = result.authentic ? await findPayment(result.txnRef) : null;
-    if (!payment) return back(res, "failed");
-    if (result.ok) {
+    if (payment?.method !== "jazzcash") return back(res, "failed");
+    if (result.ok && result.amount === Math.round(payment.total * 100)) {
       await settlePayment(payment, { providerRef: req.body.pp_RetreivalReferenceNo || null });
       return back(res, "success");
     }
@@ -385,7 +385,7 @@ returnRouter.all("/easypaisa", async (req, res) => {
   try {
     const ref = req.body?.orderRefNumber || req.query.orderRefNumber;
     const payment = await findPayment(ref);
-    if (!payment) return back(res, "failed");
+    if (payment?.method !== "easypaisa" || payment.mode === "demo") return back(res, "failed");
     const status = String(req.body?.status || req.query.status || "").toLowerCase();
     if (status && status !== "0000" && status !== "success") {
       await failPayment(payment, `Easypaisa ${status}`);
@@ -403,7 +403,7 @@ returnRouter.all("/easypaisa/ipn", async (req, res) => {
   try {
     const ref = req.body?.orderRefNumber || req.query.orderRefNumber || req.query.order_ref;
     const payment = await findPayment(ref);
-    if (!payment) return res.status(404).json({ error: "Unknown order" });
+    if (payment?.method !== "easypaisa" || payment.mode === "demo") return res.status(404).json({ error: "Unknown order" });
     const statusUrl = process.env.EASYPAISA_STATUS_URL;
     if (!statusUrl) return res.status(202).json({ received: true, settled: false, reason: "EASYPAISA_STATUS_URL not set" });
     const r = await fetch(
@@ -426,7 +426,7 @@ returnRouter.get("/paypal", async (req, res) => {
   try {
     const capture = await paypalCapture(req.query.token);
     const payment = capture.txnRef ? await findPayment(capture.txnRef) : null;
-    if (!payment) return back(res, "failed");
+    if (payment?.method !== "paypal" || payment.providerRef !== req.query.token) return back(res, "failed");
     if (capture.ok) {
       await settlePayment(payment, { providerRef: req.query.token });
       return back(res, "success");
