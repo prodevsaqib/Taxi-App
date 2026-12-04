@@ -139,6 +139,15 @@ async function main() {
     r = await call("GET", `${M}/bookings/${ride.id}`, { token, expect: 200 });
     ok(r.data.phase === "completed" && r.data.driverLocation === null, r.data.phase);
   });
+  await check("Push notifications logged for each step of the ride", async () => {
+    let kinds = [];
+    for (let i = 0; i < 10 && kinds.length < 5; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const sar = await call("GET", `/api/privacy/subject?email=${encodeURIComponent(email)}`, { token: otoken, expect: 200 });
+      kinds = sar.data.messages.filter((m) => m.channel === "push" && m.bookingId === ride.id).map((m) => m.kind);
+    }
+    for (const k of ["confirmed", "assigned", "arrived", "in-progress", "completed"]) ok(kinds.includes(`booking.${k}`), `missing push booking.${k}; got ${kinds}`);
+  });
   await check("Rate a finished ride", async () => {
     await call("POST", `${M}/bookings/${ride.id}/rating`, { token, expect: 400, body: { stars: 9 } });
     const r = await call("POST", `${M}/bookings/${ride.id}/rating`, { token, expect: 200, body: { stars: 5, comment: "E2E great" } });

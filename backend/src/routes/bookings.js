@@ -5,6 +5,7 @@ import { driverCompliance } from "../compliance.js";
 import { container, query, readItem } from "../cosmos.js";
 import { getCurrency, present, round, toBase } from "../currency.js";
 import { notifyPassenger } from "../notify.js";
+import { pushToPassenger } from "../push.js";
 import { validatePhone } from "../phone.js";
 import { presentBooking, presentBookings } from "../present.js";
 import { quoteFare, startOfLocalDay, tariffOf } from "../tariff.js";
@@ -545,6 +546,7 @@ export async function changeStatus(req, company, booking, status, { reason } = {
     }));
   }
   if (["arrived", "completed", "cancelled"].includes(status)) await notifyPassenger(status, resource, company);
+  else if (["in-progress", "no-show"].includes(status)) pushToPassenger(status, resource, company);
   await audit(req, `booking.${status}`, { bookingId: booking.id });
   return resource;
 }

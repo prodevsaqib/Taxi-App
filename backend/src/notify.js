@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { container } from "./cosmos.js";
+import { pushToPassenger } from "./push.js";
 
 /**
  * Passenger and driver messages (SMS). Sends through Twilio when
@@ -88,6 +89,9 @@ export function passengerText(event, booking, company, extra = {}) {
 
 /** Texts the passenger about a booking event, if they gave a number. */
 export async function notifyPassenger(event, booking, company, extra) {
+  // App passengers also get a push notification. Not awaited: it never throws
+  // and a slow push service must not hold up the booking.
+  pushToPassenger(event, booking, company);
   const to = booking.passengerPhoneE164 || null;
   const body = passengerText(event, booking, company, extra);
   if (!to || !body) return null;
