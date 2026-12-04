@@ -5,6 +5,7 @@ import { applyMarketDefaults, loadCompany } from "./company.js";
 import { config } from "./config.js";
 import { container, describeConnection, initCosmos, initState, query } from "./cosmos.js";
 import { smsConfigured } from "./notify.js";
+import { pushStatus } from "./push.js";
 import { requireUsableSubscription } from "./plans.js";
 import accountRoutes from "./routes/accounts.js";
 import adminRoutes from "./routes/admin.js";
@@ -96,7 +97,7 @@ app.get("/api/health", async (_req, res) => {
       cosmos: describeConnection(),
       baseCurrency: config.baseCurrency,
       auth: authStatus(),
-      integrations: { billing: billingMode(), sms: smsConfigured(), flights: flightsConfigured() },
+      integrations: { billing: billingMode(), sms: smsConfigured(), flights: flightsConfigured(), push: pushStatus() },
     });
   } catch (err) {
     // Start-up failed earlier (e.g. Cosmos was misconfigured): try again in the
