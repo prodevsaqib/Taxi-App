@@ -11,6 +11,7 @@ import { config } from "./config.js";
  *
  *   operator: { kind: "operator", companyId, role, exp }
  *   driver:   { kind: "driver", driverId, companyId, exp }
+ *   passenger:{ kind: "passenger", passengerId, companyId, v, exp } (mobile app)
  */
 
 let secret = config.auth.secret;
@@ -25,6 +26,7 @@ const TTL_SECONDS = {
   operator: 12 * 60 * 60,
   driver: 7 * 24 * 60 * 60,
   track: 14 * 24 * 60 * 60,
+  passenger: 30 * 24 * 60 * 60,
 };
 
 const b64 = (buf) => Buffer.from(buf).toString("base64url");

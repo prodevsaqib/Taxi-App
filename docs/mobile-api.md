@@ -1,0 +1,226 @@
+# FleetLine mobile API
+
+Two apps use this API:
+
+- **Passenger app**: one branded app per taxi company. Base path `/api/mobile/v1/operators/{slug}`.
+- **Driver app**: one app for every company. Base path `/api/driver`.
+
+Live server: `https://taxi-app-9e8db886-fjc2g4f7b7h9dgbp.westus3-01.azurewebsites.net`
+
+## Conventions
+
+- JSON in and out. Send `Content-Type: application/json`.
+- Sign-in returns `{ token }`. Send it on later calls as `Authorization: Bearer <token>`.
+- Any `401` means the token is missing, expired or revoked: sign the user in again.
+- Errors look like `{ "error": "A sentence you can show the user" }`. Other codes used: `400` bad input, `404` not found or not yours, `409` not allowed in the current state, `429` too many attempts (see the `Retry-After` header), `5xx` server error.
+- Times are ISO 8601 in UTC. Show them in `market.timezone` from the operator profile.
+- Money: show `formatted`, or use `amount` with `currency`. The currency follows the company's country and never changes.
+- Distances are in `market.distanceUnit` (`mi` in the UK and US, `km` in Pakistan).
+- Locations are `{ "lat": 51.53, "lng": -0.12 }`.
+
+---
+
+## Passenger app
+
+`{slug}` is the company's booking slug. Put it in the app's config (for example `EXPO_PUBLIC_OPERATOR_SLUG`). Passenger accounts belong to that one company. Tokens last 30 days.
+
+### Company profile (public)
+
+`GET /api/mobile/v1/operators/{slug}`
+
+Returns the app's branding and options:
+
+```json
+{
+  "slug": "metro-cabs",
+  "name": "Metro Cabs",
+  "logoUrl": null,
+  "primaryColor": "#0f766e",
+  "accentColor": "#f59e0b",
+  "supportPhone": "020 7946 0018",
+  "licence": { "authority": "Transport for London (TfL)", "number": "12345" },
+  "market": { "country": "GB", "currency": "GBP", "timezone": "Europe/London", "locale": "en-GB", "distanceUnit": "mi", "dialCode": "+44", "mapsRegion": "GB" },
+  "vehicleTypes": [{ "id": "Saloon", "seats": 4, "multiplier": 1 }, { "id": "WAV", "seats": 4, "multiplier": 1.5, "accessible": true }],
+  "extras": [{ "id": "child-seat", "name": "Child seat", "amount": 5 }],
+  "paymentMethods": ["cash", "card"],
+  "prebookDaysAhead": 30,
+  "privacyEmail": "privacy@example.com"
+}
+```
+
+A `404` means the company is not taking app bookings (unknown slug, suspended, or its trial has ended).
+
+### Quote (public)
+
+`POST /api/mobile/v1/operators/{slug}/quote`
+
+```json
+{
+  "pickup": "King's Cross Station, N1C 4QP",
+  "pickupLocation": { "lat": 51.5308, "lng": -0.1238 },
+  "dropoff": "The Shard, SE1 9SY",
+  "dropoffLocation": { "lat": 51.5045, "lng": -0.0865 },
+  "distanceKm": 4.8,
+  "pickupAt": "2026-12-05T09:30:00Z",
+  "extras": ["child-seat"]
+}
+```
+
+- `distanceKm` is optional. Send the road distance from your maps SDK if you have it; otherwise the server estimates it from the two points.
+- `pickupAt` is optional. Leave it out for now. It matters for night, bank-holiday and other time-based rates.
+- The address text helps airport and fixed-price rules match.
+
+Response:
+
+```json
+{
+  "currency": "GBP",
+  "distance": { "value": 3, "unit": "mi" },
+  "distanceKm": 4.8,
+  "options": [
+    { "vehicleType": "Saloon", "seats": 4, "accessible": false, "total": 10.1, "formatted": "£10.10", "lines": [{ "label": "Base fare", "amount": 3.5 }], "surcharge": null }
+  ]
+}
+```
+
+### Accounts
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/auth/register` | `{ name, email, phone, password }` (password 8+ characters; phone must be valid for the company's country) | `201 { token, passenger }`, or `409` if the email is already registered |
+| POST | `/auth/login` | `{ email, password }` | `{ token, passenger }` or `401` |
+| GET | `/me` | | `passenger` |
+| PATCH | `/me` | any of `{ name, phone }`; to change the password, `{ currentPassword, newPassword }` | `{ passenger }`. A password change also returns a new `token`, and every older token stops working. |
+| POST | `/auth/logout-all` | | Signs out every device |
+| DELETE | `/me` | `{ password }` | `{ deleted: true }`. Returns `409` while a ride is open. Past rides stay with the company as licensing records. Required for the app stores. |
+| PUT | `/places` | `{ places: [{ label, address, lat, lng }] }`, up to 10 | Saved places, such as Home and Work |
+| POST | `/devices` | `{ pushToken, platform: "ios" \| "android" }` | Stores the phone for ride notifications (sending is not built yet, see Not built yet) |
+
+`passenger` is `{ id, name, email, phone, places, createdAt }`.
+
+### Rides
+
+**Book**: `POST /bookings`
+
+```json
+{
+  "pickup": "King's Cross Station, N1C 4QP",
+  "pickupLocation": { "lat": 51.5308, "lng": -0.1238 },
+  "dropoff": "The Shard, SE1 9SY",
+  "dropoffLocation": { "lat": 51.5045, "lng": -0.0865 },
+  "distanceKm": 4.8,
+  "vehicleType": "Saloon",
+  "pickupAt": null,
+  "passengers": 2,
+  "luggage": 1,
+  "extras": [],
+  "notes": "Meet at the main entrance",
+  "flightNumber": "BA117",
+  "paymentMethod": "cash"
+}
+```
+
+- `pickupLocation` and `dropoffLocation` are required.
+- Leave out `pickupAt`, or send null, for an immediate ride. A booked ride is sent to the nearest licensed, available driver straight away.
+- A `pickupAt` more than 30 minutes ahead makes a pre-booking. It is released to dispatch 20 minutes before pick-up (the company can change this). Anything sooner is dispatched straight away.
+- The fare is fixed when the ride is booked. `paymentMethod` is `cash` or `card`. Card means paying the driver in the car; in-app card payment is not built yet.
+- Returns `201` and a **ride**.
+
+**List**: `GET /bookings?scope=active|upcoming|past&limit=50`
+
+- `active`: a driver is being found, or is on the way or on the trip.
+- `upcoming`: future pre-bookings.
+- `past`: completed, cancelled or no-show.
+- No scope returns every ride.
+
+**One ride and live tracking**: `GET /bookings/{id}`
+
+Poll every 5 to 10 seconds while the ride screen is open. It includes `driverLocation` and `etaMinutes` while the driver is on the way or on the trip.
+
+**Cancel**: `POST /bookings/{id}/cancel` with body `{ reason? }`. Allowed until the driver arrives (`canCancel` is true). After that it returns `409`, and the passenger should call the office (`supportPhone`).
+
+**Rate**: `POST /bookings/{id}/rating` with body `{ stars: 1-5, comment? }`. Completed rides only.
+
+A **ride** looks like this:
+
+```json
+{
+  "id": "BK-MX8WIA73Q",
+  "status": "assigned",
+  "phase": "driver_on_way",
+  "phaseText": "Driver on the way",
+  "pickup": { "address": "King's Cross Station, N1C 4QP", "location": { "lat": 51.5308, "lng": -0.1238 } },
+  "dropoff": { "address": "The Shard, SE1 9SY", "location": { "lat": 51.5045, "lng": -0.0865 } },
+  "vias": [],
+  "pickupAt": "2026-12-04T11:40:00.000Z",
+  "asap": true,
+  "vehicleType": "Saloon",
+  "passengers": 2,
+  "luggage": 1,
+  "notes": "",
+  "flightNumber": null,
+  "paymentMethod": "cash",
+  "distance": { "value": 3, "unit": "mi" },
+  "fare": { "amount": 10.1, "currency": "GBP", "formatted": "£10.10", "lines": [] },
+  "driver": { "firstName": "Dan", "callsign": "101", "badge": "PHV1", "vehicle": "Toyota Prius", "colour": "Silver", "registration": "AB12 CDE" },
+  "driverLocation": { "lat": 51.532, "lng": -0.125, "heading": null, "at": "2026-12-04T11:39:50.000Z" },
+  "etaMinutes": 3,
+  "canCancel": true,
+  "rating": null,
+  "createdAt": "2026-12-04T11:39:00.000Z",
+  "completedAt": null,
+  "cancelledAt": null
+}
+```
+
+`phase` values, in order:
+
+| phase | Meaning |
+|---|---|
+| `scheduled` | Pre-booked for later |
+| `finding_driver` | Looking for a driver |
+| `driver_on_way` | Driver allocated and driving to the pick-up |
+| `driver_arrived` | Driver is at the pick-up |
+| `on_trip` | Passenger on board |
+| `completed` | Finished |
+| `cancelled` | Cancelled |
+| `no_show` | Driver marked the passenger as not there |
+
+`driverLocation` is null when the driver's phone has not sent a position in the last 10 minutes. The app shows the driver's first name and vehicle; it never receives the driver's phone number.
+
+---
+
+## Driver app
+
+The company creates each driver in the dashboard with a mobile number and a PIN. Tokens last 7 days.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/driver/login` | `{ phone, pin }` | `{ token, driver, company }`. Returns `403` if the driver or company is disabled. |
+| GET | `/api/driver/me` | | The driver, including `complianceStatus` (documents expiring or expired) |
+| PATCH | `/api/driver/availability` | `{ online: true \| false }` | Goes online or offline. Refused while a licence document has lapsed, or while the driver is on a job. |
+| POST | `/api/driver/location` | `{ lat, lng, heading?, speed? }` | Send every 10 to 15 seconds while online. It drives dispatch, the live map and passenger tracking. |
+| GET | `/api/driver/trips` | | `{ driver, active: [booking], history: [booking], completedCount }` |
+| PATCH | `/api/driver/trips/{id}` | `{ status, reason? }` | The updated booking |
+
+Allowed status changes:
+
+- From `assigned`: `arrived`, `in-progress`, or `waiting` (this rejects the job and sends it back to dispatch).
+- From `arrived`: `in-progress` or `no-show`.
+- From `in-progress`: `completed`.
+
+Waiting time after `arrived` is added to the fare automatically when the trip starts.
+
+## Not built yet
+
+- **Push notifications**: device tokens are stored, but nothing sends a push yet. Poll the ride while its screen is open.
+- **Phone sign-in with a text code**: needs an SMS provider (Twilio keys).
+- **In-app card payments**: card means paying the driver in the car.
+- **Address search**: use your maps SDK (Google Places) to turn text into `lat` and `lng`.
+
+## Testing
+
+Both suites run against a running API and delete all their dummy data afterwards:
+
+- `npm run e2e:mobile` in `backend/`: the passenger and driver flows (18 checks).
+- `npm run e2e`: the rest of the platform (44 checks).

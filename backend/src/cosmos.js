@@ -17,7 +17,7 @@ export const CONTAINERS = {
 };
 
 /** Logical collections stored in the shared `records` container. */
-const LOGICAL = { accounts: "account", invoices: "invoice", messages: "message", audit: "audit", payments: "payment" };
+const LOGICAL = { accounts: "account", invoices: "invoice", messages: "message", audit: "audit", payments: "payment", passengers: "passenger" };
 
 /**
  * Wraps the shared container so callers use a logical name (container("accounts"))
