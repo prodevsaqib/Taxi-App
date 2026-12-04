@@ -27,6 +27,10 @@ The JazzCash and Easypaisa request formats were written without merchant documen
 
 **Until a gateway has keys, its demo checkout lets any company owner switch on a paid plan for free.** Disable a gateway in `/admin` to close that.
 
+## Mobile app notifications (optional)
+- Expo-built apps get push notifications with no setup.
+- For a native Android app, add `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` from a Firebase service account (Firebase console > Project settings > Service accounts).
+
 ## Super admin
 - Open `/admin`, enter the `ADMIN_KEY`, and use the **Payment gateways** tab to add, enable or disable JazzCash, Easypaisa, Stripe and PayPal. Changes take effect for visitors within 30 seconds.
 

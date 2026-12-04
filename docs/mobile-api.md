@@ -94,7 +94,7 @@ Response:
 | POST | `/auth/logout-all` | | Signs out every device |
 | DELETE | `/me` | `{ password }` | `{ deleted: true }`. Returns `409` while a ride is open. Past rides stay with the company as licensing records. Required for the app stores. |
 | PUT | `/places` | `{ places: [{ label, address, lat, lng }] }`, up to 10 | Saved places, such as Home and Work |
-| POST | `/devices` | `{ pushToken, platform: "ios" \| "android" }` | Stores the phone for ride notifications (sending is not built yet, see Not built yet) |
+| POST | `/devices` | `{ pushToken, platform: "ios" \| "android" }` | Registers the phone for ride notifications (see Push notifications). Up to 5 phones per passenger. |
 
 `passenger` is `{ id, name, email, phone, places, createdAt }`.
 
@@ -188,6 +188,29 @@ A **ride** looks like this:
 
 `driverLocation` is null when the driver's phone has not sent a position in the last 10 minutes. The app shows the driver's first name and vehicle; it never receives the driver's phone number.
 
+### Push notifications
+
+After sign-in, register the phone's push token with `POST /devices`. The passenger then gets a notification at each step of the ride:
+
+| event | Title | When |
+|---|---|---|
+| `confirmed` | Booking confirmed | Booked |
+| `assigned` | Driver on the way | A driver is allocated |
+| `arrived` | Your driver is here | Driver at the pick-up |
+| `in-progress` | On your way | Passenger on board |
+| `completed` | Thanks for riding | Trip finished, prompting a rating |
+| `cancelled` | Booking cancelled | Cancelled by anyone |
+| `no-show` | Missed pick-up | Driver could not find the passenger |
+
+Each notification carries `data: { bookingId, event, status }`, so tapping it can open that ride.
+
+Two kinds of token work:
+
+- **Expo apps:** send the `ExponentPushToken[…]` from `expo-notifications`. This works with no server setup. Optionally set `EXPO_ACCESS_TOKEN` on the server if Expo push security is turned on.
+- **Native Android or iOS apps:** send the Firebase (FCM) registration token. The server needs `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` from a Firebase service account. Until those are set, these notifications are logged as failed.
+
+Use the Android notification channel id `rides`. Tokens the push service reports as dead are removed automatically. Every notification is written to the company's message log. Keep polling the ride while its screen is open: a notification can arrive late or not at all.
+
 ---
 
 ## Driver app
@@ -213,7 +236,6 @@ Waiting time after `arrived` is added to the fare automatically when the trip st
 
 ## Not built yet
 
-- **Push notifications**: device tokens are stored, but nothing sends a push yet. Poll the ride while its screen is open.
 - **Phone sign-in with a text code**: needs an SMS provider (Twilio keys).
 - **In-app card payments**: card means paying the driver in the car.
 - **Address search**: use your maps SDK (Google Places) to turn text into `lat` and `lng`.
@@ -222,5 +244,5 @@ Waiting time after `arrived` is added to the fare automatically when the trip st
 
 Both suites run against a running API and delete all their dummy data afterwards:
 
-- `npm run e2e:mobile` in `backend/`: the passenger and driver flows (18 checks).
+- `npm run e2e:mobile` in `backend/`: the passenger and driver flows (19 checks).
 - `npm run e2e`: the rest of the platform (44 checks).
