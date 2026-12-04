@@ -13,7 +13,8 @@
     "start": "node src/server.js",
     "seed": "node src/seed.js",
     "test": "node --test",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:mobile": "node scripts/mobile-e2e.mjs"
   },
   "license": "ISC",
   "dependencies": {

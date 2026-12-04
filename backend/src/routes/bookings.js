@@ -249,7 +249,7 @@ router.get("/:id", async (req, res, next) => {
  * Creates a booking from any channel (dispatcher, web widget, driver app).
  * Shared by POST /api/bookings and the public booking widget.
  */
-export async function createBooking(req, company, body, { source = "dispatcher", allowFareOverride = true } = {}) {
+export async function createBooking(req, company, body, { source = "dispatcher", allowFareOverride = true, extra = {} } = {}) {
   const {
     customer,
     phone,
@@ -360,10 +360,11 @@ export async function createBooking(req, company, body, { source = "dispatcher",
     driver: null,
     driverId: null,
     bookedBy: req.auth?.userId || null,
-    bookedByName: user?.name || (source === "web" ? "Online booking" : null),
+    bookedByName: user?.name || (source === "web" ? "Online booking" : source === "app" ? "Passenger app" : null),
     history: [historyEntry(req, prebooked ? "scheduled" : "waiting", `Booked via ${source}`)],
     createdAt: now,
     updatedAt: now,
+    ...extra,
   };
 
   // Dispatch straight away unless it is a pre-booking.

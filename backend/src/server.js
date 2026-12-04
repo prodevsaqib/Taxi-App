@@ -17,6 +17,7 @@ import currencyRoutes from "./routes/currencies.js";
 import driverPortalRoutes from "./routes/driver.js";
 import driverRoutes from "./routes/drivers.js";
 import lookupRoutes, { flightsConfigured } from "./routes/lookup.js";
+import mobileRoutes from "./routes/mobile.js";
 import privacyRoutes, { runRetention } from "./routes/privacy.js";
 import publicRoutes from "./routes/public.js";
 import settingsRoutes from "./routes/settings.js";
@@ -129,6 +130,8 @@ app.use("/api/currencies", currencyRoutes);
 app.use("/api/plans", plansRouter);
 app.use("/api/public", publicRoutes);
 app.use("/api/lookup", lookupRoutes);
+// Passenger mobile app (see docs/mobile-api.md)
+app.use("/api/mobile/v1/operators/:slug", mobileRoutes);
 
 // Drivers (own token)
 app.use("/api/driver", driverPortalRoutes);
