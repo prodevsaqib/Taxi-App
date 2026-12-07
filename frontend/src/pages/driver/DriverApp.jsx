@@ -2,6 +2,7 @@ import { Car, CheckCircle2, LogOut, MapPin, Navigation, Phone, Power, UserX, Use
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button, Card, Empty, Field, Input, Notice, Pill, Spinner, ToastProvider, usePolling, useToast } from "../../components/kit";
+import { AuthShell, SidePoints } from "../../components/AuthShell";
 import { useDriverAuth } from "../../context/DriverAuthContext";
 import { api } from "../../lib/api";
 import { when } from "../../lib/format";
@@ -32,33 +33,34 @@ export function DriverLogin() {
   }
 
   return (
-    <div className="k-public k-driver-app">
-      <div className="k-driver-top">
-        <span className="k-brand-mark">
-          <Car size={17} />
-        </span>
-        <strong>FleetLine Driver</strong>
-      </div>
-      <form className="k-stack" style={{ padding: 18 }} onSubmit={submit}>
+    <AuthShell
+      side={<SidePoints title="Your jobs, on your phone." points={["See each job as soon as it is allocated", "Navigate to the pick-up in one tap", "Call the passenger and mark arrived, on board and complete", "Get licence reminders before anything expires"]} />}
+      tagline="The FleetLine driver app. Your operator gives you your PIN."
+    >
+      <form className="k-auth-card" onSubmit={submit}>
         <div>
-          <h1 style={{ fontSize: 26 }}>Sign in</h1>
+          <span className="k-pill k-tone-amber" style={{ marginBottom: 10 }}>
+            <Car size={13} /> Driver app
+          </span>
+          <h1>Driver sign in</h1>
           <p className="k-muted">Use the mobile number your operator registered and your PIN.</p>
         </div>
         {error && <Notice tone="red">{error}</Notice>}
         <Field label="Mobile number">
-          <Input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07911 123456" style={{ minHeight: 50, fontSize: 17 }} />
+          <Input type="tel" inputMode="tel" autoComplete="tel" autoFocus value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07911 123456" />
         </Field>
         <Field label="PIN">
-          <Input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} style={{ minHeight: 50, fontSize: 22, letterSpacing: 8 }} />
+          <Input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="4 to 6 digits" style={{ letterSpacing: pin ? 8 : 0 }} />
         </Field>
-        <Button type="submit" className="k-big-btn" loading={busy} disabled={!phone || pin.length < 4}>
+        <Button type="submit" size="lg" loading={busy} disabled={!phone || pin.length < 4}>
           Sign in
         </Button>
+        <p className="k-muted k-small">Forgot your PIN? Ask your operator to reset it.</p>
         <p className="k-muted k-small">
-          Forgot your PIN? Ask your operator to reset it. Operator? <Link to="/login">Sign in here</Link>.
+          Office staff? <Link to="/login">Sign in to the dashboard</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }
 
