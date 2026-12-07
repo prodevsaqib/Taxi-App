@@ -71,6 +71,26 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => persist(null), [persist]);
 
+  /** Confirms the emailed code; the API answers with a full-access session. */
+  const verifyEmail = useCallback(
+    async (code) => {
+      const res = await api.verifyEmail(code);
+      persist(res);
+      return res.user;
+    },
+    [persist],
+  );
+
+  /** Signs in with the session a password reset returns. */
+  const resetPassword = useCallback(
+    async (body) => {
+      const res = await api.resetPassword(body);
+      persist(res);
+      return res.company;
+    },
+    [persist],
+  );
+
   /** Persists a profile change (e.g. preferred display currency) to Cosmos. */
   const updateCompany = useCallback(
     async (patch) => {
@@ -94,10 +114,12 @@ export function AuthProvider({ children }) {
       login,
       signup,
       logout,
+      verifyEmail,
+      resetPassword,
       updateCompany,
       setCompanyRecord,
     }),
-    [company, user, login, signup, logout, updateCompany, setCompanyRecord],
+    [company, user, login, signup, logout, verifyEmail, resetPassword, updateCompany, setCompanyRecord],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

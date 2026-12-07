@@ -79,6 +79,10 @@ export const api = {
   signup: (body) => request("/auth/signup", { method: "POST", body }),
   login: (body) => request("/auth/login", { method: "POST", body }),
   me: () => request("/auth/me"),
+  verifyEmail: (code) => request("/auth/verify-email", { method: "POST", body: { code } }),
+  resendVerification: () => request("/auth/resend-verification", { method: "POST" }),
+  forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: { email } }),
+  resetPassword: (body) => request("/auth/reset-password", { method: "POST", body }),
   updateCompany: (body) => request("/auth/company", { method: "PATCH", body }),
   changePassword: (body) => request("/auth/password", { method: "POST", body }),
   users: () => request("/users"),
@@ -157,6 +161,7 @@ export const api = {
     updateCompany: (key, id, body) => request(`/admin/companies/${id}`, { method: "PATCH", body, headers: { "X-Admin-Key": key } }),
     deleteCompany: (key, id) => request(`/admin/companies/${id}`, { method: "DELETE", body: { confirm: id }, headers: { "X-Admin-Key": key } }),
     gateways: (key) => request("/admin/gateways", { headers: { "X-Admin-Key": key } }),
+    verifyEmail: (key, id) => request(`/admin/companies/${id}/verify-email`, { method: "POST", headers: { "X-Admin-Key": key } }),
     updateGateway: (key, id, body) => request(`/admin/gateways/${id}`, { method: "PATCH", body, headers: { "X-Admin-Key": key } }),
   },
 };

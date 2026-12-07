@@ -82,7 +82,9 @@ async function signup(country) {
     expect: 201,
   });
   created.add(data.company.id);
-  return { token: data.token, company: data.company, email };
+  if (!data.devCode) throw new Error("Run the API with EMAIL_MODE=log so tests can read verification codes");
+  const v = await call("POST", "/api/auth/verify-email", { token: data.token, body: { code: data.devCode }, expect: 200 });
+  return { token: v.data.token, company: data.company, email };
 }
 
 async function marketFlow(country) {
@@ -256,6 +258,42 @@ async function main() {
   });
 
   console.log("\nSignup validation");
+  await check("New company owner must verify their email before using the dashboard", async () => {
+    const em = `e2e-verify-${RUN}@example.com`;
+    const s = await call("POST", "/api/auth/signup", { expect: 201, body: { company: `E2E Verify ${RUN}`, email: em, password: "e2e-password-1", country: "GB" } });
+    created.add(s.data.company.id);
+    ok(s.data.verificationRequired === true && s.data.user.emailVerified === false && !("emailVerification" in s.data.user), "signup response");
+    for (const path of ["/api/bookings", "/api/drivers", "/api/stats/overview", "/api/settings", "/api/billing"]) {
+      const r = await call("GET", path, { token: s.data.token });
+      ok(r.status === 403 && r.data.code === "EMAIL_NOT_VERIFIED", `${path} ${r.status}`);
+    }
+    await call("GET", "/api/auth/me", { token: s.data.token, expect: 200 });
+    const login = await call("POST", "/api/auth/login", { expect: 200, body: { email: em, password: "e2e-password-1" } });
+    ok(login.data.verificationRequired === true, "login says verification required");
+    await call("POST", "/api/auth/verify-email", { token: s.data.token, expect: 400, body: { code: s.data.devCode === "000000" ? "111111" : "000000" } });
+    const v = await call("POST", "/api/auth/verify-email", { token: s.data.token, expect: 200, body: { code: s.data.devCode } });
+    ok(v.data.user.emailVerified === true && v.data.verificationRequired === false, "verified");
+    await call("GET", "/api/bookings", { token: v.data.token, expect: 200 });
+  });
+  await check("Super admin can verify a tenant's email for support", async () => {
+    const em = `e2e-verify2-${RUN}@example.com`;
+    const s = await call("POST", "/api/auth/signup", { expect: 201, body: { company: `E2E Verify2 ${RUN}`, email: em, password: "e2e-password-1", country: "PK" } });
+    created.add(s.data.company.id);
+    const a = await call("POST", `/api/admin/companies/${s.data.company.id}/verify-email`, { admin: true, expect: 200 });
+    ok(a.data.verified === 1, JSON.stringify(a.data));
+    const login = await call("POST", "/api/auth/login", { expect: 200, body: { email: em, password: "e2e-password-1" } });
+    await call("GET", "/api/bookings", { token: login.data.token, expect: 200 });
+  });
+  await check("Operator forgot password: same answer for unknown emails, reset signs in", async () => {
+    const em = `e2e-verify2-${RUN}@example.com`;
+    const u = await call("POST", "/api/auth/forgot-password", { expect: 200, body: { email: `nobody-${RUN}@example.com` } });
+    ok(!u.data.devCode, "unknown email leaked");
+    const f = await call("POST", "/api/auth/forgot-password", { expect: 200, body: { email: em } });
+    await call("POST", "/api/auth/reset-password", { expect: 400, body: { email: em, code: f.data.devCode === "000000" ? "111111" : "000000", newPassword: "e2e-password-2" } });
+    const r = await call("POST", "/api/auth/reset-password", { expect: 200, body: { email: em, code: f.data.devCode, newPassword: "e2e-password-2" } });
+    await call("GET", "/api/bookings", { token: r.data.token, expect: 200 });
+    await call("POST", "/api/auth/login", { expect: 200, body: { email: em, password: "e2e-password-2" } });
+  });
   await check("Signup without a country is refused", async () => {
     const r = await call("POST", "/api/auth/signup", { body: { company: "E2E NoCountry", email: `nc-${RUN}@example.com`, password: "e2e-password-1" } });
     ok(r.status === 400, `status ${r.status}`);

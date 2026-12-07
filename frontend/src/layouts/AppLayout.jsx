@@ -144,6 +144,7 @@ export default function AppLayout() {
   }, [company, location.pathname]);
 
   if (!company) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (user?.emailVerified === false) return <Navigate to="/verify-email" replace />;
 
   const title = TITLES.find(([p]) => location.pathname.startsWith(p))?.[1] || "FleetLine";
   const hasBanner = Boolean(bannerKind(company));

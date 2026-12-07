@@ -20,6 +20,8 @@ const DriverApp = lazy(() => import("./pages/driver/DriverApp").then((m) => ({ d
 const DriverLogin = lazy(() => import("./pages/driver/DriverApp").then((m) => ({ default: m.DriverLogin })));
 const Login = lazy(() => import("./pages/public/Auth").then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import("./pages/public/Auth").then((m) => ({ default: m.Signup })));
+const VerifyEmail = lazy(() => import("./pages/public/Auth").then((m) => ({ default: m.VerifyEmail })));
+const ForgotPassword = lazy(() => import("./pages/public/Auth").then((m) => ({ default: m.ForgotPassword })));
 const Book = lazy(() => import("./pages/public/Book"));
 const Help = lazy(() => import("./pages/public/Help"));
 const Legal = lazy(() => import("./pages/public/Legal"));
@@ -35,6 +37,8 @@ export default function App() {
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/help" element={<Help />} />
       <Route path="/legal/:doc" element={<Legal />} />
 

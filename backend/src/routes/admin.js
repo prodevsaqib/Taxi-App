@@ -141,6 +141,25 @@ router.patch("/companies/:id", async (req, res, next) => {
   }
 });
 
+/** POST /api/admin/companies/:id/verify-email — support marks every staff email of a tenant verified. */
+router.post("/companies/:id/verify-email", async (req, res, next) => {
+  try {
+    const users = await query("users", { query: "SELECT * FROM c WHERE c.companyId = @c", parameters: [{ name: "@c", value: req.params.id }] });
+    if (!users.length) return res.status(404).json({ error: "Company not found" });
+    let changed = 0;
+    for (const u of users) {
+      if (u.emailVerified !== false) continue;
+      const { emailVerification, ...rest } = u;
+      await container("users").items.upsert({ ...rest, emailVerified: true, emailVerifiedAt: new Date().toISOString(), emailVerifiedBy: "platform-admin" });
+      changed += 1;
+    }
+    await audit(req, "admin.verify-email", { companyId: req.params.id, changed });
+    res.json({ verified: changed });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** GET /api/admin/gateways — every payment gateway, whether it is added/enabled, its mode and env status. */
 router.get("/gateways", async (_req, res, next) => {
   try {

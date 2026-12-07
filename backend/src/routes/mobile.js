@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { audit } from "../audit.js";
+import { config } from "../config.js";
+import { checkCode, checkResetCode, exposeCodes, isVerified, newResetCode, newVerification, resendWait, resetEmail, resetWait, sendEmail, verificationEmail } from "../email.js";
 import { issueToken, verifyToken } from "../auth.js";
 import { companyContext } from "../company.js";
 import { container, query, readItem } from "../cosmos.js";
@@ -78,12 +80,16 @@ function sessionFor(p, company) {
   return {
     token: issueToken({ kind: TOKEN_KIND, companyId: company.id, passengerId: p.id, v: p.tokenVersion }),
     passenger: publicPassenger(p),
+    verificationRequired: !isVerified(p),
   };
 }
 
 function publicPassenger(p) {
-  return { id: p.id, name: p.name, email: p.email, phone: p.phone, places: p.places || [], createdAt: p.createdAt };
+  return { id: p.id, name: p.name, email: p.email, emailVerified: isVerified(p), phone: p.phone, places: p.places || [], createdAt: p.createdAt };
 }
+
+const brandOf = (company) => company.branding?.displayName || company.name;
+const notVerified = (res) => res.status(403).json({ error: "Verify your email address before booking", code: "EMAIL_NOT_VERIFIED" });
 
 function profile(company) {
   const t = tariffOf(company);
@@ -99,6 +105,10 @@ function profile(company) {
     vehicleTypes: t.vehicleTypes,
     extras: t.tariff.extras || [],
     paymentMethods: ["cash", "card"],
+    // Drivers do not sign up in the passenger app: the company adds them in its
+    // dashboard and they sign in to the driver app with their mobile and PIN.
+    drivers: { selfSignup: false, signIn: "phone-and-pin", joinText: `To drive for ${company.branding?.displayName || company.name}, contact the office${company.branding?.supportPhone || company.phone ? ` on ${company.branding?.supportPhone || company.phone}` : ""}. They will give you a PIN for the driver app.` },
+    emailVerificationRequired: true,
     prebookDaysAhead: 30,
     privacyEmail: company.privacy?.dpoEmail || company.email,
   };
@@ -269,7 +279,7 @@ router.post("/auth/register", loginLimiter({ perIp: 10, handleOf: (b) => normEma
     if (await findPassenger(req.company.id, email)) return res.status(409).json({ error: "You already have an account. Sign in instead." });
     const { salt, hash } = hashPassword(password);
     const now = new Date().toISOString();
-    const p = {
+    const pending = newVerification({
       id: `P-${randomUUID()}`,
       companyId: req.company.id,
       name: str(name, 80),
@@ -283,10 +293,12 @@ router.post("/auth/register", loginLimiter({ perIp: 10, handleOf: (b) => normEma
       devices: [],
       createdAt: now,
       updatedAt: now,
-    };
+    });
+    const p = pending.doc;
     await container("passengers").items.create(p);
+    await sendEmail(req.company.id, { to: email, ...verificationEmail(pending.code, brandOf(req.company)), kind: "verify-email" });
     await audit(req, "passenger.register", { companyId: req.company.id, passengerId: p.id });
-    res.status(201).json(sessionFor(p, req.company));
+    res.status(201).json({ ...sessionFor(p, req.company), verificationRequired: true, ...(exposeCodes() ? { devCode: pending.code } : {}) });
   } catch (err) {
     next(err);
   }
@@ -305,7 +317,142 @@ router.post("/auth/login", loginLimiter({ handleOf: (b) => normEmail(b.email) })
   }
 });
 
-router.use(["/me", "/bookings", "/places", "/devices", "/auth/logout-all"], requirePassenger);
+/** POST /operators/:slug/auth/forgot-password — body { email }. Same answer whether or not the account exists. */
+router.post("/auth/forgot-password", loginLimiter({ perIp: 10, perHandle: 3, handleOf: (b) => normEmail(b.email) }), async (req, res, next) => {
+  try {
+    const p = await findPassenger(req.company.id, normEmail(req.body?.email));
+    if (p && !resetWait(p)) {
+      const r = newResetCode(p);
+      await container("passengers").items.upsert(r.doc);
+      await sendEmail(req.company.id, { to: p.email, ...resetEmail(r.code, brandOf(req.company)), kind: "password-reset" });
+      if (exposeCodes()) return res.json({ sent: true, devCode: r.code });
+    }
+    res.json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /operators/:slug/auth/reset-password — body { email, code, newPassword }. Signs in; other sessions end. */
+router.post("/auth/reset-password", loginLimiter({ perIp: 20, perHandle: 8, handleOf: (b) => normEmail(b.email) }), async (req, res, next) => {
+  try {
+    if (String(req.body?.newPassword || "").length < 8) return res.status(400).json({ error: "Use a password of at least 8 characters" });
+    const p = await findPassenger(req.company.id, normEmail(req.body?.email));
+    if (!p) return res.status(400).json({ error: "That code is not right", code: "INVALID_CODE" });
+    const result = checkResetCode(p, req.body?.code);
+    if (!result.ok) {
+      if (result.doc !== p) await container("passengers").items.upsert(result.doc);
+      return res.status(400).json({ error: result.error, code: "INVALID_CODE" });
+    }
+    const { salt, hash } = hashPassword(req.body.newPassword);
+    const saved = { ...result.doc, passwordSalt: salt, passwordHash: hash, tokenVersion: (p.tokenVersion || 1) + 1, updatedAt: new Date().toISOString() };
+    await container("passengers").items.upsert(saved);
+    res.json(sessionFor(saved, req.company));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ------------------------- Address search ------------------------- */
+
+/**
+ * Google Places (New) through the server, so the app ships no Google key. Uses
+ * GOOGLE_PLACES_SERVER_KEY (a key restricted by API, not by website), else
+ * GOOGLE_MAPS_API_KEY. Pass the same sessionToken (any random string, e.g. a
+ * UUID) to autocomplete and details for one search, so Google bills it as one.
+ */
+const placesKey = () => process.env.GOOGLE_PLACES_SERVER_KEY || config.googleMaps.apiKey;
+const searchLimit = loginLimiter({ perIp: 300, perHandle: 300, handleOf: () => "" });
+
+async function google(path, { method = "GET", body, fields }) {
+  if (!placesKey()) throw fail(503, "Address search is not set up on the server");
+  const res = await fetch(`https://places.googleapis.com/v1/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": placesKey(), "X-Goog-FieldMask": fields },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+  if (!res) throw fail(503, "Address search is not responding. Try again.");
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error("places:", res.status, json.error?.message);
+    throw fail(res.status === 400 || res.status === 404 ? 404 : 503, res.status === 404 ? "Place not found" : "Address search is unavailable right now");
+  }
+  return json;
+}
+
+/** GET /operators/:slug/places/autocomplete?q=&lat=&lng=&sessionToken= → { suggestions: [{ placeId, title, subtitle }] } */
+router.get("/places/autocomplete", searchLimit, async (req, res, next) => {
+  try {
+    const q = str(req.query.q, 120);
+    if (q.length < 2) return res.json({ suggestions: [] });
+    const region = companyContext(req.company).mapsRegion;
+    const here = point({ lat: req.query.lat, lng: req.query.lng });
+    const json = await google("places:autocomplete", {
+      method: "POST",
+      fields: "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat",
+      body: {
+        input: q,
+        sessionToken: str(req.query.sessionToken, 100) || undefined,
+        includedRegionCodes: region ? [region.toLowerCase()] : undefined,
+        regionCode: region ? region.toLowerCase() : undefined,
+        languageCode: "en",
+        locationBias: here ? { circle: { center: { latitude: here.lat, longitude: here.lng }, radius: 50000 } } : undefined,
+      },
+    });
+    res.json({
+      suggestions: (json.suggestions || [])
+        .map((s) => s.placePrediction)
+        .filter(Boolean)
+        .map((p) => ({ placeId: p.placeId, title: p.structuredFormat?.mainText?.text || "", subtitle: p.structuredFormat?.secondaryText?.text || "" })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** GET /operators/:slug/places/:placeId?sessionToken= → { placeId, name, address, lat, lng, types } */
+router.get("/places/:placeId", searchLimit, async (req, res, next) => {
+  try {
+    const id = String(req.params.placeId || "");
+    if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) return res.status(400).json({ error: "That place id is not valid" });
+    const token = str(req.query.sessionToken, 100);
+    const p = await google(`places/${id}${token ? `?sessionToken=${encodeURIComponent(token)}` : ""}`, { fields: "id,displayName,formattedAddress,location,types" });
+    res.json({ placeId: p.id, name: p.displayName?.text || "", address: p.formattedAddress || "", lat: p.location?.latitude ?? null, lng: p.location?.longitude ?? null, types: p.types || [] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.use(["/me", "/bookings", "/devices", "/auth/logout-all", "/auth/verify-email", "/auth/resend-verification"], requirePassenger);
+
+/** POST /operators/:slug/auth/verify-email — body { code } → { passenger } */
+router.post("/auth/verify-email", loginLimiter({ perIp: 30, perHandle: 10, handleOf: () => "" }), async (req, res, next) => {
+  try {
+    const result = checkCode(req.passenger, req.body?.code);
+    if (result.doc !== req.passenger) await container("passengers").items.upsert(result.doc);
+    if (!result.ok) return res.status(400).json({ error: result.error, code: "INVALID_CODE" });
+    res.json({ passenger: publicPassenger(result.doc) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /operators/:slug/auth/resend-verification — a new code, at most once a minute. */
+router.post("/auth/resend-verification", async (req, res, next) => {
+  try {
+    const p = req.passenger;
+    if (isVerified(p)) return res.json({ sent: false, alreadyVerified: true });
+    const wait = resendWait(p);
+    if (wait) return res.status(429).set("Retry-After", String(wait)).json({ error: `Wait ${wait} seconds before asking for another code` });
+    const fresh = newVerification(p);
+    await container("passengers").items.upsert(fresh.doc);
+    await sendEmail(req.company.id, { to: p.email, ...verificationEmail(fresh.code, brandOf(req.company)), kind: "verify-email" });
+    res.json({ sent: true, ...(exposeCodes() ? { devCode: fresh.code } : {}) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 /** GET /operators/:slug/me */
 router.get("/me", (req, res) => res.json(publicPassenger(req.passenger)));
@@ -375,7 +522,7 @@ router.delete("/me", async (req, res, next) => {
 });
 
 /** PUT /operators/:slug/places — body { places: [{ label, address, lat, lng }] } (home, work, favourites; up to 10). */
-router.put("/places", async (req, res, next) => {
+router.put("/places", requirePassenger, async (req, res, next) => {
   try {
     const places = (Array.isArray(req.body?.places) ? req.body.places : [])
       .slice(0, 10)
@@ -411,6 +558,7 @@ router.post("/devices", async (req, res, next) => {
  */
 router.post("/bookings", loginLimiter({ perIp: 30, perHandle: 20, handleOf: () => "" }), async (req, res, next) => {
   try {
+    if (!isVerified(req.passenger)) return notVerified(res);
     const b = req.body || {};
     if (!point(b.pickupLocation) || !point(b.dropoffLocation)) throw fail(400, "Choose your pick-up and destination from the list");
     const distanceKm = journeyKm(b);

@@ -1,4 +1,5 @@
 import { companyContext } from "./company.js";
+import { isVerified } from "./email.js";
 import { format, getCurrency, present } from "./currency.js";
 
 /**
@@ -50,6 +51,6 @@ export function publicDriver(d) {
 /** Strips a staff user's password credentials and Cosmos metadata. */
 export function publicUser(u) {
   if (!u) return null;
-  const { passwordHash, passwordSalt, _rid, _self, _etag, _attachments, _ts, ...rest } = u;
-  return rest;
+  const { passwordHash, passwordSalt, emailVerification, passwordReset, _rid, _self, _etag, _attachments, _ts, ...rest } = u;
+  return { ...rest, emailVerified: isVerified(u) };
 }

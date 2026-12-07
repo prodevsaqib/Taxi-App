@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { issueToken, requireOperator } from "../auth.js";
+import { checkCode, checkResetCode, exposeCodes, isVerified, newResetCode, newVerification, resendWait, resetEmail, resetWait, sendEmail, verificationEmail } from "../email.js";
 import { config } from "../config.js";
 import { container, query, readItem, upsert } from "../cosmos.js";
 import { hashPassword, verifyPassword } from "../password.js";
@@ -61,9 +62,11 @@ async function migrateLegacyOwner(company) {
 /** The signed-in response every operator login shares. */
 export function session(user, company) {
   return {
-    token: issueToken({ kind: "operator", companyId: company.id, userId: user.id, role: user.role }),
+    // ev=false limits the token to verifying the email (see requireVerifiedEmail).
+    token: issueToken({ kind: "operator", companyId: company.id, userId: user.id, role: user.role, ev: isVerified(user) }),
     user: publicUser(user),
     company: publicCompany(company),
+    verificationRequired: !isVerified(user),
   };
 }
 
@@ -114,7 +117,7 @@ router.post(
       companyDoc = await upsert("companies", companyDoc);
 
       const { salt, hash } = hashPassword(password);
-      const user = await upsert("users", {
+      const pending = newVerification({
         id: `U-${Date.now().toString(36).toUpperCase()}`,
         companyId: id,
         email: normEmail(email),
@@ -124,7 +127,9 @@ router.post(
         passwordHash: hash,
         createdAt: now,
       });
-      res.status(201).json(session(user, companyDoc));
+      const user = await upsert("users", pending.doc);
+      await sendEmail(id, { to: user.email, ...verificationEmail(pending.code, "FleetLine"), kind: "verify-email" });
+      res.status(201).json({ ...session(user, companyDoc), verificationRequired: true, ...(exposeCodes() ? { devCode: pending.code } : {}) });
     } catch (err) {
       next(err);
     }
@@ -175,6 +180,82 @@ router.get("/me", requireOperator, async (req, res, next) => {
       return res.status(401).json({ error: "Please sign in again" });
     }
     res.json({ user: publicUser(user), company: publicCompany(company) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/forgot-password — body { email }. Always answers the same way,
+ * so it does not reveal which emails have accounts.
+ */
+router.post("/forgot-password", loginLimiter({ perIp: 10, perHandle: 3, handleOf: (b) => normEmail(b.email) }), async (req, res, next) => {
+  try {
+    const user = await findUserByEmail(req.body?.email);
+    if (user && !user.disabled && !resetWait(user)) {
+      const r = newResetCode(user);
+      await container("users").items.upsert(r.doc);
+      await sendEmail(user.companyId, { to: user.email, ...resetEmail(r.code, "FleetLine"), kind: "password-reset" });
+      if (exposeCodes()) return res.json({ sent: true, devCode: r.code });
+    }
+    res.json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /api/auth/reset-password — body { email, code, newPassword }. Signs the user in. */
+router.post("/reset-password", loginLimiter({ perIp: 20, perHandle: 8, handleOf: (b) => normEmail(b.email) }), async (req, res, next) => {
+  try {
+    const { code, newPassword } = req.body || {};
+    if (String(newPassword || "").length < 8) return res.status(400).json({ error: "Use a password of at least 8 characters" });
+    const user = await findUserByEmail(req.body?.email);
+    if (!user || user.disabled) return res.status(400).json({ error: "That code is not right", code: "INVALID_CODE" });
+    const result = checkResetCode(user, code);
+    if (!result.ok) {
+      if (result.doc !== user) await container("users").items.upsert(result.doc);
+      return res.status(400).json({ error: result.error, code: "INVALID_CODE" });
+    }
+    const { salt, hash } = hashPassword(newPassword);
+    const saved = { ...result.doc, passwordSalt: salt, passwordHash: hash, updatedAt: new Date().toISOString() };
+    await container("users").items.upsert(saved);
+    const company = await readItem("companies", saved.companyId, saved.companyId);
+    if (!company || company.suspended) return res.status(403).json({ error: "This account is suspended. Contact FleetLine support." });
+    res.json(session(saved, company));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /api/auth/verify-email — body { code }. Returns a fresh session with full access. */
+router.post("/verify-email", requireOperator, loginLimiter({ perIp: 30, perHandle: 10, handleOf: () => "" }), async (req, res, next) => {
+  try {
+    const [user, company] = await Promise.all([
+      readItem("users", req.auth.userId, req.auth.companyId),
+      readItem("companies", req.auth.companyId, req.auth.companyId),
+    ]);
+    if (!user || !company) return res.status(401).json({ error: "Please sign in again" });
+    const result = checkCode(user, req.body?.code);
+    if (result.doc !== user) await container("users").items.upsert(result.doc);
+    if (!result.ok) return res.status(400).json({ error: result.error, code: "INVALID_CODE" });
+    res.json(session(result.doc, company));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** POST /api/auth/resend-verification — emails a new code (one a minute). */
+router.post("/resend-verification", requireOperator, async (req, res, next) => {
+  try {
+    const user = await readItem("users", req.auth.userId, req.auth.companyId);
+    if (!user) return res.status(401).json({ error: "Please sign in again" });
+    if (isVerified(user)) return res.json({ sent: false, alreadyVerified: true });
+    const wait = resendWait(user);
+    if (wait) return res.status(429).set("Retry-After", String(wait)).json({ error: `Wait ${wait} seconds before asking for another code` });
+    const fresh = newVerification(user);
+    await container("users").items.upsert(fresh.doc);
+    await sendEmail(user.companyId, { to: user.email, ...verificationEmail(fresh.code, "FleetLine"), kind: "verify-email" });
+    res.json({ sent: true, ...(exposeCodes() ? { devCode: fresh.code } : {}) });
   } catch (err) {
     next(err);
   }

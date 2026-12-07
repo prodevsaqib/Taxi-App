@@ -44,11 +44,36 @@ Returns the app's branding and options:
   "extras": [{ "id": "child-seat", "name": "Child seat", "amount": 5 }],
   "paymentMethods": ["cash", "card"],
   "prebookDaysAhead": 30,
-  "privacyEmail": "privacy@example.com"
+  "privacyEmail": "privacy@example.com",
+  "drivers": { "selfSignup": false, "signIn": "phone-and-pin", "joinText": "To drive for Metro Cabs, contact the office on 020 7946 0018. They will give you a PIN for the driver app." },
+  "emailVerificationRequired": true
 }
 ```
 
+**Passenger or driver?** Only passengers sign up in the app. Drivers never register themselves: the company adds each driver in its dashboard, licence checks included, and gives them a PIN. A sign-in screen can offer "I'm a passenger" (email and password, below) and "I'm a driver" (mobile and PIN, see Driver app). Show `drivers.joinText` to someone who wants to drive.
+
 A `404` means the company is not taking app bookings (unknown slug, suspended, or its trial has ended).
+
+### Address search (public)
+
+Google Places runs through the server, so the app ships no Google key. Make up a `sessionToken` (any random string, such as a UUID) when the user starts typing, and send the same one to autocomplete and to the details call for the place they pick. Google then bills the search once.
+
+`GET /api/mobile/v1/operators/{slug}/places/autocomplete?q=kings%20cross&lat=51.5&lng=-0.12&sessionToken=…`
+
+- `q` needs at least 2 characters (shorter returns no suggestions).
+- `lat` and `lng` (the phone's position) are optional; they rank nearby places first. Results stay inside the company's country.
+
+```json
+{ "suggestions": [{ "placeId": "ChIJ…", "title": "King's Cross", "subtitle": "London, UK" }] }
+```
+
+`GET /api/mobile/v1/operators/{slug}/places/{placeId}?sessionToken=…`
+
+```json
+{ "placeId": "ChIJ…", "name": "King's Cross", "address": "Euston Rd, London N1C 4QP, UK", "lat": 51.5308, "lng": -0.1238, "types": ["train_station"] }
+```
+
+Use `address` (or `name`) with `lat`/`lng` as the pick-up or destination of a quote or booking. A `503` means search is down or not set up on the server. The app should then let the user pin the place on the map, or pick a saved place, instead of blocking the booking. Both calls allow 300 requests per 15 minutes per phone network address.
 
 ### Quote (public)
 
@@ -87,8 +112,12 @@ Response:
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/auth/register` | `{ name, email, phone, password }` (password 8+ characters; phone must be valid for the company's country) | `201 { token, passenger }`, or `409` if the email is already registered |
-| POST | `/auth/login` | `{ email, password }` | `{ token, passenger }` or `401` |
+| POST | `/auth/register` | `{ name, email, phone, password }` (password 8+ characters; phone must be valid for the company's country) | `201 { token, passenger, verificationRequired: true }`, or `409` if the email is already registered. A 6-digit code is emailed. |
+| POST | `/auth/login` | `{ email, password }` | `{ token, passenger, verificationRequired }` or `401` |
+| POST | `/auth/verify-email` | `{ code }` (token needed) | `{ passenger }` with `emailVerified: true`, or `400 { code: "INVALID_CODE" }` |
+| POST | `/auth/resend-verification` | (token needed) | `{ sent: true }`, `{ alreadyVerified: true }`, or `429` within a minute of the last code |
+| POST | `/auth/forgot-password` | `{ email }` | Always `{ sent: true }`, whether or not the email has an account. Emails a 6-digit code when it does. |
+| POST | `/auth/reset-password` | `{ email, code, newPassword }` | `{ token, passenger }`: signed in, every older session ends, and the email counts as verified. `400 { code: "INVALID_CODE" }` on a wrong or expired code. |
 | GET | `/me` | | `passenger` |
 | PATCH | `/me` | any of `{ name, phone }`; to change the password, `{ currentPassword, newPassword }` | `{ passenger }`. A password change also returns a new `token`, and every older token stops working. |
 | POST | `/auth/logout-all` | | Signs out every device |
@@ -96,7 +125,9 @@ Response:
 | PUT | `/places` | `{ places: [{ label, address, lat, lng }] }`, up to 10 | Saved places, such as Home and Work |
 | POST | `/devices` | `{ pushToken, platform: "ios" \| "android" }` | Registers the phone for ride notifications (see Push notifications). Up to 5 phones per passenger. |
 
-`passenger` is `{ id, name, email, phone, places, createdAt }`.
+`passenger` is `{ id, name, email, emailVerified, phone, places, createdAt }`.
+
+**Email verification.** A new account is signed in straight away, but it cannot book until the email is verified. `POST /bookings` returns `403 { error, code: "EMAIL_NOT_VERIFIED" }`; every other call works. After register, or after a login whose `verificationRequired` is true, show a code screen with a "Send a new code" button. Codes are 6 digits, last 30 minutes, and lock after 5 wrong tries (ask for a new one). Accounts made before verification existed count as verified.
 
 ### Rides
 
@@ -219,7 +250,7 @@ The company creates each driver in the dashboard with a mobile number and a PIN.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/driver/login` | `{ phone, pin }` | `{ token, driver, company }`. Returns `403` if the driver or company is disabled. |
+| POST | `/api/driver/login` | `{ phone, pin }` | `{ token, driver, company }`. `401` for a wrong phone or PIN; more than 5 sign-in attempts for one phone in 15 minutes return `429`, `403` if the driver or company is disabled. |
 | GET | `/api/driver/me` | | The driver, including `complianceStatus` (documents expiring or expired) |
 | PATCH | `/api/driver/availability` | `{ online: true \| false }` | Goes online or offline. Refused while a licence document has lapsed, or while the driver is on a job. |
 | POST | `/api/driver/location` | `{ lat, lng, heading?, speed? }` | Send every 10 to 15 seconds while online. It drives dispatch, the live map and passenger tracking. |
@@ -236,13 +267,14 @@ Waiting time after `arrived` is added to the fare automatically when the trip st
 
 ## Not built yet
 
-- **Phone sign-in with a text code**: needs an SMS provider (Twilio keys).
+- **Phone sign-in with a text code**: needs an SMS provider (Twilio keys). Email codes are used instead.
 - **In-app card payments**: card means paying the driver in the car.
-- **Address search**: use your maps SDK (Google Places) to turn text into `lat` and `lng`.
 
 ## Testing
 
 Both suites run against a running API and delete all their dummy data afterwards:
 
-- `npm run e2e:mobile` in `backend/`: the passenger and driver flows (19 checks).
-- `npm run e2e`: the rest of the platform (44 checks).
+- `npm run e2e:mobile` in `backend/`: the passenger and driver flows (23 checks).
+- `npm run e2e`: the rest of the platform (47 checks).
+
+Run the API with `EMAIL_MODE=log PUSH_MODE=log` for these: codes are then returned to the test as `devCode` instead of emailed. Never set `EMAIL_MODE=log` on the live server.

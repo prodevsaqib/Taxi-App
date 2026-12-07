@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
-import { authStatus, requireOperator, requirePlatformAdmin } from "./auth.js";
+import { authStatus, requireOperator, requirePlatformAdmin, requireVerifiedEmail } from "./auth.js";
+import { emailStatus } from "./email.js";
 import { applyMarketDefaults, loadCompany } from "./company.js";
 import { config } from "./config.js";
 import { container, describeConnection, initCosmos, initState, query } from "./cosmos.js";
@@ -97,7 +98,7 @@ app.get("/api/health", async (_req, res) => {
       cosmos: describeConnection(),
       baseCurrency: config.baseCurrency,
       auth: authStatus(),
-      integrations: { billing: billingMode(), sms: smsConfigured(), flights: flightsConfigured(), push: pushStatus() },
+      integrations: { billing: billingMode(), sms: smsConfigured(), flights: flightsConfigured(), push: pushStatus(), email: emailStatus() },
     });
   } catch (err) {
     // Start-up failed earlier (e.g. Cosmos was misconfigured): try again in the
@@ -123,7 +124,8 @@ app.post("/api/seed", requirePlatformAdmin, async (_req, res, next) => {
   }
 });
 
-const operator = [requireOperator, requireUsableSubscription(loadCompany)];
+const operator = [requireOperator, requireVerifiedEmail, requireUsableSubscription(loadCompany)];
+const verifiedOperator = [requireOperator, requireVerifiedEmail];
 
 // Public
 app.use("/api/auth", authRoutes);
@@ -138,14 +140,14 @@ app.use("/api/mobile/v1/operators/:slug", mobileRoutes);
 app.use("/api/driver", driverPortalRoutes);
 
 // Operators
-app.use("/api/billing", billingRoutes);
+app.use("/api/billing", ...verifiedOperator, billingRoutes);
 app.use("/api/drivers", ...operator, driverRoutes);
 app.use("/api/bookings", ...operator, bookingRoutes);
 app.use("/api/accounts", ...operator, accountRoutes);
-app.use("/api/stats", requireOperator, statsRoutes);
+app.use("/api/stats", ...verifiedOperator, statsRoutes);
 app.use("/api/users", ...operator, userRoutes);
-app.use("/api/settings", requireOperator, settingsRoutes);
-app.use("/api/privacy", requireOperator, privacyRoutes);
+app.use("/api/settings", ...verifiedOperator, settingsRoutes);
+app.use("/api/privacy", ...verifiedOperator, privacyRoutes);
 
 // FleetLine staff
 app.use("/api/admin", adminRoutes);
