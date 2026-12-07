@@ -57,6 +57,7 @@ router.post("/", requireRole("owner", "admin"), async (req, res, next) => {
       passwordHash: hash,
       createdAt: new Date().toISOString(),
       createdBy: req.auth.userId,
+      emailVerified: true,
     });
     res.status(201).json(publicUser(resource));
   } catch (err) {

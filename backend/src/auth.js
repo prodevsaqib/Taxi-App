@@ -76,6 +76,18 @@ export const requireOperator = requireKind("operator");
 /** A signed-in driver. Sets req.auth.driverId and req.auth.companyId. */
 export const requireDriverToken = requireKind("driver");
 
+/**
+ * Blocks an operator whose email is not verified yet. Their token can only
+ * sign in, read /auth/me and verify. Tokens issued before verification
+ * existed carry no flag and pass.
+ */
+export function requireVerifiedEmail(req, res, next) {
+  if (req.auth?.ev === false) {
+    return res.status(403).json({ error: "Verify your email address to continue", code: "EMAIL_NOT_VERIFIED" });
+  }
+  next();
+}
+
 /** Restricts a route to operator roles, e.g. requireRole("owner"). */
 export function requireRole(...roles) {
   return (req, res, next) =>

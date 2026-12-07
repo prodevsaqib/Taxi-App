@@ -99,6 +99,9 @@ export function Login() {
         <Button type="submit" size="lg" loading={busy}>
           Sign in
         </Button>
+        <Link to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`} className="k-small" style={{ alignSelf: "flex-start" }}>
+          Forgot your password?
+        </Link>
         {params.get("demo") && (
           <div className="k-stack" style={{ gap: 8 }}>
             <div className="k-section-title">Live demo</div>
@@ -136,8 +139,8 @@ export function Signup() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (company) navigate("/app", { replace: true });
-  }, [company, navigate]);
+    if (company && !busy) navigate("/app", { replace: true });
+  }, [company, navigate, busy]);
   useEffect(() => {
     if (form.country) return;
     detectGeo()
@@ -158,7 +161,7 @@ export function Signup() {
     setError(null);
     try {
       await signup({ company: form.company, name: form.name, email: form.email, phone: form.phone, password: form.password, country: form.country, plan: form.plan });
-      navigate("/app/settings?tab=licensing&welcome=1", { replace: true });
+      navigate("/verify-email", { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -218,6 +221,178 @@ export function Signup() {
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
       </form>
+    </AuthShell>
+  );
+}
+
+/** Six-digit code sent to a new owner's email. The dashboard stays locked until it is entered. */
+export function VerifyEmail() {
+  const { user, company, verifyEmail, logout } = useAuth();
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState(null);
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!company) navigate("/login", { replace: true });
+    else if (user?.emailVerified !== false) navigate("/app", { replace: true });
+  }, [company, user, navigate]);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await verifyEmail(code);
+      navigate("/app/settings?tab=licensing&welcome=1", { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setError(null);
+    setInfo(null);
+    try {
+      const r = await api.resendVerification();
+      setInfo(r.alreadyVerified ? "Your email is already verified." : `We sent a new code to ${user?.email}.`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <AuthShell side={<SidePoints title="One quick check before you start." />}>
+      <form className="k-auth-card" onSubmit={submit}>
+        <div>
+          <h1>Check your email</h1>
+          <p className="k-muted">
+            We sent a 6-digit code to <strong>{user?.email}</strong>. Enter it to open your dashboard.
+          </p>
+        </div>
+        {error && <Notice tone="red">{error}</Notice>}
+        {info && <Notice tone="green">{info}</Notice>}
+        <Field label="Verification code">
+          <Input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            placeholder="123456"
+            style={{ letterSpacing: "0.3em", fontSize: 20 }}
+          />
+        </Field>
+        <Button type="submit" size="lg" loading={busy} disabled={code.length !== 6}>
+          Verify email
+        </Button>
+        <div className="k-between k-small">
+          <button type="button" className="k-link" onClick={resend}>
+            Send a new code
+          </button>
+          <button
+            type="button"
+            className="k-link"
+            onClick={() => {
+              logout();
+              navigate("/login");
+            }}
+          >
+            Use another account
+          </button>
+        </div>
+        <p className="k-muted k-small">Can't find it? Check your spam folder. The code expires after 30 minutes.</p>
+      </form>
+    </AuthShell>
+  );
+}
+
+/** Request a reset code by email, then set a new password with it. */
+export function ForgotPassword() {
+  const { resetPassword } = useAuth();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") || "");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  async function request(e) {
+    e?.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.forgotPassword(email);
+      setSent(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await resetPassword({ email, code, newPassword: password });
+      navigate("/app", { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthShell side={<SidePoints title="Back into dispatch in a minute." />}>
+      {!sent ? (
+        <form className="k-auth-card" onSubmit={request}>
+          <div>
+            <h1>Reset your password</h1>
+            <p className="k-muted">Enter your work email and we'll send you a code.</p>
+          </div>
+          {error && <Notice tone="red">{error}</Notice>}
+          <Field label="Work email">
+            <Input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </Field>
+          <Button type="submit" size="lg" loading={busy}>
+            Send code
+          </Button>
+          <Link to="/login" className="k-small">
+            Back to sign in
+          </Link>
+        </form>
+      ) : (
+        <form className="k-auth-card" onSubmit={reset}>
+          <div>
+            <h1>Enter your code</h1>
+            <p className="k-muted">
+              If <strong>{email}</strong> has a FleetLine account, a 6-digit code is on its way.
+            </p>
+          </div>
+          {error && <Notice tone="red">{error}</Notice>}
+          <Field label="Code">
+            <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+          </Field>
+          <Field label="New password" hint="At least 8 characters">
+            <Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Button type="submit" size="lg" loading={busy} disabled={code.length !== 6 || password.length < 8}>
+            Set new password
+          </Button>
+          <button type="button" className="k-link k-small" style={{ alignSelf: "flex-start" }} onClick={() => request()}>
+            Send another code
+          </button>
+        </form>
+      )}
     </AuthShell>
   );
 }

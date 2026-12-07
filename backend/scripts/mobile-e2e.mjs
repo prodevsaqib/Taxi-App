@@ -48,7 +48,8 @@ async function main() {
   const op = await call("POST", "/api/auth/signup", { expect: 201, body: { company: `E2E Mobile Cabs ${RUN}`, email: `e2e-mob-op-${RUN}@example.com`, password: "e2e-password-1", country: "GB", plan: "growth" } });
   created.add(op.data.company.id);
   const slug = op.data.company.branding?.bookingSlug || op.data.company.id;
-  const otoken = op.data.token;
+  if (!op.data.devCode) throw new Error("Run the API with EMAIL_MODE=log so tests can read verification codes");
+  const otoken = (await call("POST", "/api/auth/verify-email", { token: op.data.token, expect: 200, body: { code: op.data.devCode } })).data.token;
   const M = `/api/mobile/v1/operators/${slug}`;
   const comp = { phvDriverLicence: { number: "PHV1", authority: "Transport for London (TfL)", expiry: day(300) }, dvlaLicence: { number: "D1", expiry: day(900) }, dbs: { number: "B1", expiry: day(500) }, rightToWork: { verified: true }, phvVehicleLicence: { number: "PL1", authority: "Transport for London (TfL)", expiry: day(300) }, mot: { expiry: day(200) }, insurance: { number: "I1", provider: "Dummy", expiry: day(200) } };
   const dphone = ukMobile();
@@ -71,6 +72,25 @@ async function main() {
     ok(r.data.options.length > 1 && r.data.options.every((o) => o.total > 0), "options");
     ok(r.data.distance.unit === "mi" && r.data.distance.value > 1, JSON.stringify(r.data.distance));
   });
+  await check("Operator profile says drivers join through the company, not the passenger app", async () => {
+    const r = await call("GET", M, { expect: 200 });
+    ok(r.data.drivers?.selfSignup === false && r.data.drivers.signIn === "phone-and-pin" && r.data.emailVerificationRequired === true, JSON.stringify(r.data.drivers));
+  });
+  await check("Address search through the server (Google Places)", async () => {
+    const r = await call("GET", `${M}/places/autocomplete?q=Kings%20Cross%20Station&sessionToken=e2e-${RUN}`);
+    if (r.status === 503 && /not set up/.test(r.data?.error)) {
+      console.log("      (skipped: no Google key on this server)");
+      return;
+    }
+    ok(r.status === 200 && r.data.suggestions.length > 0, `${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+    const first = r.data.suggestions[0];
+    ok(first.placeId && first.title, JSON.stringify(first));
+    const d = await call("GET", `${M}/places/${first.placeId}?sessionToken=e2e-${RUN}`, { expect: 200 });
+    ok(typeof d.data.lat === "number" && typeof d.data.lng === "number" && d.data.address, JSON.stringify(d.data));
+    await call("GET", `${M}/places/bad id!`, { expect: 400 });
+    const short = await call("GET", `${M}/places/autocomplete?q=k`, { expect: 200 });
+    ok(short.data.suggestions.length === 0, "short query");
+  });
   await check("Quote without locations is refused", async () => {
     await call("POST", `${M}/quote`, { expect: 400, body: { pickup: "a", dropoff: "b" } });
   });
@@ -83,8 +103,21 @@ async function main() {
     await call("POST", `${M}/auth/register`, { expect: 400, body: { name: "E2E", email, phone: "123", password: "e2e-password-1" } });
     const r = await call("POST", `${M}/auth/register`, { expect: 201, body: { name: "E2E Passenger Pat", email, phone: ukMobile(), password: "e2e-password-1" } });
     token = r.data.token;
-    ok(r.data.passenger.email === email && !("passwordHash" in r.data.passenger), "passenger view");
+    ok(r.data.passenger.email === email && !("passwordHash" in r.data.passenger) && !("emailVerification" in r.data.passenger), "passenger view");
+    ok(r.data.verificationRequired === true && r.data.passenger.emailVerified === false && r.data.devCode, "verification required");
+    globalThis.firstCode = r.data.devCode;
     await call("POST", `${M}/auth/register`, { expect: 409, body: { name: "E2E", email, phone: ukMobile(), password: "e2e-password-1" } });
+  });
+  await check("Unverified passenger cannot book; wrong code refused; resend is rate-limited; right code verifies", async () => {
+    const blocked = await call("POST", `${M}/bookings`, { token, body: { ...KX, ...SHARD, vehicleType: "Saloon" } });
+    ok(blocked.status === 403 && blocked.data.code === "EMAIL_NOT_VERIFIED", `${blocked.status} ${JSON.stringify(blocked.data)}`);
+    const wrong = await call("POST", `${M}/auth/verify-email`, { token, body: { code: "000000" === globalThis.firstCode ? "111111" : "000000" } });
+    ok(wrong.status === 400 && wrong.data.code === "INVALID_CODE", JSON.stringify(wrong.data));
+    await call("POST", `${M}/auth/resend-verification`, { token, expect: 429 });
+    const v = await call("POST", `${M}/auth/verify-email`, { token, expect: 200, body: { code: globalThis.firstCode } });
+    ok(v.data.passenger.emailVerified === true, "verified");
+    const again = await call("POST", `${M}/auth/resend-verification`, { token, expect: 200 });
+    ok(again.data.alreadyVerified === true, "already verified");
   });
   await check("Login works and a wrong password is refused", async () => {
     await call("POST", `${M}/auth/login`, { expect: 401, body: { email, password: "nope-nope-1" } });
@@ -106,6 +139,7 @@ async function main() {
   });
   const r2 = await call("POST", `${M}/auth/register`, { expect: 201, body: { name: "E2E Other", email: `e2e-pax2-${RUN}@example.com`, phone: ukMobile(), password: "e2e-password-1" } });
   other = r2.data.token;
+  await call("POST", `${M}/auth/verify-email`, { token: other, expect: 200, body: { code: r2.data.devCode } });
 
   console.log("\nRides");
   let ride;
@@ -171,6 +205,21 @@ async function main() {
     ok(past.data.length === 2, `past ${past.data.length}`);
     const active = await call("GET", `${M}/bookings?scope=active`, { token, expect: 200 });
     ok(active.data.length === 0, "active");
+  });
+  await check("Forgot password: code by email, wrong code refused, reset signs in and ends old sessions", async () => {
+    const unknown = await call("POST", `${M}/auth/forgot-password`, { expect: 200, body: { email: `nobody-${RUN}@example.com` } });
+    ok(unknown.data.sent === true && !unknown.data.devCode, "unknown email must look the same");
+    const f = await call("POST", `${M}/auth/forgot-password`, { expect: 200, body: { email } });
+    ok(f.data.devCode, "reset code");
+    const bad = await call("POST", `${M}/auth/reset-password`, { body: { email, code: f.data.devCode === "000000" ? "111111" : "000000", newPassword: "e2e-password-9" } });
+    ok(bad.status === 400 && bad.data.code === "INVALID_CODE", JSON.stringify(bad.data));
+    const r = await call("POST", `${M}/auth/reset-password`, { expect: 200, body: { email, code: f.data.devCode, newPassword: "e2e-password-9" } });
+    await call("GET", `${M}/me`, { token, expect: 401 });
+    token = r.data.token;
+    await call("POST", `${M}/auth/login`, { expect: 200, body: { email, password: "e2e-password-9" } });
+    await call("POST", `${M}/auth/reset-password`, { expect: 400, body: { email, code: f.data.devCode, newPassword: "e2e-password-1" } });
+    const back = await call("PATCH", `${M}/me`, { token, expect: 200, body: { currentPassword: "e2e-password-9", newPassword: "e2e-password-1" } });
+    token = back.data.token;
   });
   await check("Changing the password signs out old sessions", async () => {
     const r = await call("PATCH", `${M}/me`, { token, expect: 200, body: { currentPassword: "e2e-password-1", newPassword: "e2e-password-2" } });

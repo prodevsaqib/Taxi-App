@@ -65,6 +65,23 @@ function CompanyDrawer({ adminKey, id, onClose, onChanged }) {
                 <Button size="sm" variant="secondary" onClick={() => update({ comp: true }, "Marked complimentary")}>
                   Make complimentary
                 </Button>
+                {data.users.some((u) => u.emailVerified === false) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      try {
+                        await api.admin.verifyEmail(adminKey, id);
+                        toast("Email marked verified");
+                        load();
+                      } catch (err) {
+                        setError(err.message);
+                      }
+                    }}
+                  >
+                    Mark email verified
+                  </Button>
+                )}
               </div>
             </div>
           </Card>
@@ -117,6 +134,7 @@ function CompanyDrawer({ adminKey, id, onClose, onChanged }) {
                       {u.role}
                     </td>
                     <td data-label="Last sign-in">{u.lastLoginAt ? relative(u.lastLoginAt) : "Never"}</td>
+                    <td data-label="Email">{u.emailVerified === false ? <Pill tone="amber">Not verified</Pill> : <Pill tone="green">Verified</Pill>}</td>
                   </tr>
                 ))}
               </tbody>
