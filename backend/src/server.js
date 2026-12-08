@@ -1,7 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { authStatus, requireOperator, requirePlatformAdmin, requireVerifiedEmail } from "./auth.js";
-import { emailStatus } from "./email.js";
+import { checkSmtp, emailStatus } from "./email.js";
 import { applyMarketDefaults, loadCompany } from "./company.js";
 import { config } from "./config.js";
 import { container, describeConnection, initCosmos, initState, query } from "./cosmos.js";
@@ -241,3 +241,5 @@ function startBackgroundJobs() {
 }
 
 startCosmos();
+// Check the SMTP login once at start-up (sends nothing); the result is on /api/health.
+checkSmtp();
