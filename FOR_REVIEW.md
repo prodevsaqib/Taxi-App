@@ -15,12 +15,8 @@ Everything below works today in test/demo mode. These are the steps that need yo
 | `API_URL` | Public backend URL for gateway return addresses. | `https://taxi-app-9e8db886-fjc2g4f7b7h9dgbp.westus3-01.azurewebsites.net` |
 | `CORS_ORIGINS` | Optional: limit the API to your site. | the `APP_URL` value |
 
-## Email (needed now for new sign-ups)
-New companies and app passengers must enter a 6-digit code sent to their email. **Until an email provider is set, no code is delivered**: new companies stay on the "Check your email" screen and new passengers cannot book. In the meantime, unblock a company from `/admin` (open the tenant, then **Mark email verified**).
-| Setting | Example |
-|---|---|
-| `RESEND_API_KEY` (resend.com, free tier) or `SENDGRID_API_KEY` | from the provider's dashboard |
-| `EMAIL_FROM` | `FleetLine <no-reply@yourdomain.com>`, on a domain you have verified with the provider |
+## Email
+Verification and password-reset codes go out through the SMTP server set in Azure (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`). `/api/health` shows whether the SMTP login works (`integrations.email.smtp.ok`) and how the last email went. `RESEND_API_KEY` or `SENDGRID_API_KEY` can be added as a fallback if SMTP fails. If emails stop, unblock a company from `/admin` with **Mark email verified**.
 
 ## Google Maps keys
 - The website's address search works with the current key (checked 7 December 2026).

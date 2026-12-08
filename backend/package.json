@@ -22,6 +22,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "libphonenumber-js": "^1.13.17"
+    "libphonenumber-js": "^1.13.17",
+    "nodemailer": "^10.6.4"
   }
 }
